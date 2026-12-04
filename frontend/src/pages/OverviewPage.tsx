@@ -564,7 +564,7 @@ export const OverviewPage: React.FC = () => {
                 <div className="relative w-full h-[520px] lg:h-[600px]">
                   {/* Floating Dark Glass Info Badge when a State is Zoomed In */}
                   {focusedStateObj && (
-                    <div className="absolute top-3 left-3 z-[450] bg-[#0B1120]/90 backdrop-blur-md border border-sky-400/40 rounded-xl p-2.5 text-xs shadow-2xl space-y-1.5 max-w-[235px]">
+                    <div className="absolute top-3 left-14 z-[450] bg-[#0B1120]/90 backdrop-blur-md border border-sky-400/40 rounded-xl p-2.5 text-xs shadow-2xl space-y-1.5 max-w-[235px]">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-white">{focusedStateObj.name}</span>
                         <span className="text-[10px] text-sky-300 font-semibold">{focusedStateObj.fulfilment_pct}% Fulfilled</span>

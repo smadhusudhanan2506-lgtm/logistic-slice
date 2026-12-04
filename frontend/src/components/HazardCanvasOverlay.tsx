@@ -197,38 +197,6 @@ export const HazardCanvasOverlay: React.FC<HazardCanvasOverlayProps> = ({
           }
 
           ctx.filter = prevFilter;
-
-          if (spinePts.length >= 3) {
-            ctx.lineCap = 'round';
-            ctx.lineJoin = 'round';
-            const drawSpinePath = () => {
-              ctx.beginPath();
-              ctx.moveTo(spinePts[0].x, spinePts[0].y);
-              for (let i = 1; i < spinePts.length - 1; i++) {
-                const xc = (spinePts[i].x + spinePts[i + 1].x) * 0.5;
-                const yc = (spinePts[i].y + spinePts[i + 1].y) * 0.5;
-                ctx.quadraticCurveTo(spinePts[i].x, spinePts[i].y, xc, yc);
-              }
-              ctx.lineTo(spinePts[spinePts.length - 1].x, spinePts[spinePts.length - 1].y);
-            };
-            drawSpinePath();
-            ctx.shadowBlur = 18;
-            ctx.shadowColor = 'rgba(14, 165, 233, 0.65)';
-            ctx.strokeStyle = 'rgba(12, 74, 110, 0.62)';
-            ctx.lineWidth = Math.max(10, pxRadius * 0.11);
-            ctx.stroke();
-
-            drawSpinePath();
-            ctx.shadowBlur = 6;
-            ctx.shadowColor = 'rgba(186, 230, 253, 0.55)';
-            ctx.strokeStyle = 'rgba(125, 211, 252, 0.46)';
-            ctx.lineWidth = Math.max(2.6, pxRadius * 0.028);
-            ctx.setLineDash([18, 22]);
-            ctx.lineDashOffset = -tSec * 14;
-            ctx.stroke();
-            ctx.setLineDash([]);
-          }
-
           ctx.restore();
         }
 

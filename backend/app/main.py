@@ -28,7 +28,13 @@ from app.models import (
 )
 
 
+_db_initialized = False
+
+
 def init_database() -> None:
+    global _db_initialized
+    if _db_initialized:
+        return
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
@@ -133,6 +139,7 @@ def init_database() -> None:
                 db.commit()
                 calculate_dynamic_supply_allocation(db, sid, is_revised=True, persist=True)
                 recalculate_slice_supply(db, sid, is_revised=True)
+        _db_initialized = True
     finally:
         db.close()
 

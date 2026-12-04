@@ -107,12 +107,10 @@ const makeCountryBadge = (name: string, isBlocked: boolean) => {
   return L.divIcon({
     className: 'country-label-icon',
     html: isBlocked
-      ? `<div style="display:inline-flex;align-items:center;gap:6px;background:#000000;border:3px solid #FFFFFF;color:#FFFFFF;padding:3px 10px;border-radius:7px;font-size:11px;font-weight:900;letter-spacing:0.4px;white-space:nowrap;box-shadow:0 0 18px rgba(0,0,0,0.95), 0 0 10px rgba(255,255,255,0.45);">
-           <span>⛔</span><span>${meta.flag} ${name.toUpperCase()} · BLOCKED</span>
-         </div>`
+      ? `<div style="display:inline-flex;align-items:center;gap:4px;background:#000000;border:2px solid #FFFFFF;color:#FFFFFF;padding:1px 8px;border-radius:6px;font-size:10px;font-weight:800;white-space:nowrap;box-shadow:0 0 12px rgba(0,0,0,0.9);">${meta.flag} ${name}</div>`
       : `<div style="display:inline-flex;align-items:center;gap:4px;background:rgba(11,17,32,0.9);border:1px solid rgba(56,189,248,0.45);color:#E2E8F0;padding:1px 7px;border-radius:5px;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,0.6);">${meta.flag} ${name}</div>`,
-    iconSize: isBlocked ? [190, 26] : [115, 20],
-    iconAnchor: isBlocked ? [95, 13] : [57, 10],
+    iconSize: [115, 20],
+    iconAnchor: [57, 10],
   });
 };
 
