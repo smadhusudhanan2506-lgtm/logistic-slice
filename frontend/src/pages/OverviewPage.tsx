@@ -29,6 +29,11 @@ import {
 } from 'lucide-react';
 import { useLogiSliceStore } from '../store/useLogiSliceStore';
 import { api } from '../api/client';
+import {
+  computeShortagesForBlockedCountries,
+  getCountryTradeGoods,
+  NEStateCode,
+} from '../data/borderTradeGoods';
 
 const OverviewMapZoomController: React.FC<{ focusedTarget: any | null }> = ({ focusedTarget }) => {
   const map = useMap();
@@ -561,6 +566,13 @@ export const OverviewPage: React.FC = () => {
                 ? crossBorderData.countries.find((c: any) => c.name === focusedCountryName) || null
                 : null;
             const focusedTarget = focusedStateObj || focusedCountryObj;
+            const blockedCountryNames = (crossBorderData?.countries || [])
+              .filter((c: any) => c.is_blocked)
+              .map((c: any) => c.name as string);
+            const tradeShortages = computeShortagesForBlockedCountries(blockedCountryNames);
+            const focusedStateShortage = focusedStateObj
+              ? tradeShortages.stateShortages[focusedStateObj.code as NEStateCode]
+              : null;
             return (
               <div className="bg-[#111827] border border-[#263248] rounded-xl overflow-hidden flex flex-col">
                 <div className="px-4 py-2.5 border-b border-[#263248] flex flex-wrap items-center justify-between gap-2">
@@ -640,8 +652,34 @@ export const OverviewPage: React.FC = () => {
                     ) : (
                       <span className="text-[11px] text-slate-400">Touch state or country to zoom & block</span>
                     )}
+                    {blockedCountryNames.length > 0 && (
+                      <button
+                        disabled={blockActionLoading}
+                        onClick={async () => {
+                          setBlockActionLoading(true);
+                          try {
+                            await api.crossBorder.resetBlockade();
+                            await refreshWorkspace();
+                            notify('Restored all cross-border trade corridors.');
+                          } catch (e: any) {
+                            notify(e.message || 'Failed to reset trade');
+                          } finally {
+                            setBlockActionLoading(false);
+                          }
+                        }}
+                        className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-[11px] text-white font-bold flex items-center gap-1"
+                      >
+                        <RotateCcw className="w-3 h-3" /> Reset All Trade
+                      </button>
+                    )}
                   </div>
                 </div>
+                {tradeShortages.bannerMessage && (
+                  <div className="px-4 py-1.5 bg-red-950/90 border-b border-red-500/40 text-[11px] font-semibold text-red-100 flex items-center gap-2">
+                    <AlertTriangle className="w-3.5 h-3.5 text-red-300 shrink-0" />
+                    <span>{tradeShortages.bannerMessage}</span>
+                  </div>
+                )}
                 <div className="relative w-full h-[520px] lg:h-[600px]">
                   {/* Floating Dark Glass Info Badge when a State is Zoomed In */}
                   {focusedStateObj && (
@@ -668,6 +706,24 @@ export const OverviewPage: React.FC = () => {
                         <span>Slices: <b>{focusedStateObj.affected_slices}/{focusedStateObj.total_slices}</b></span>
                         <span>Shipments: <b>{focusedStateObj.active_shipments}</b></span>
                       </div>
+                      {focusedStateShortage && focusedStateShortage.missingItems.length > 0 && (
+                        <div className="pt-1.5 border-t border-red-500/40 space-y-1">
+                          <div className="text-[10px] font-bold text-red-300">
+                            Missing ({focusedStateShortage.causingCountries.join(' & ')}):
+                          </div>
+                          <div className="flex flex-wrap gap-1">
+                            {focusedStateShortage.missingItems.map((m) => (
+                              <span
+                                key={m.id}
+                                title={`${m.name} — ${m.whyItMatters}`}
+                                className="px-1.5 py-0.5 rounded bg-red-950/90 border border-red-400/50 text-[10px] text-red-100 font-semibold"
+                              >
+                                {m.icon} {m.name}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -813,28 +869,52 @@ export const OverviewPage: React.FC = () => {
                             />
                           </>
                         )}
-                        {c.center_lat && c.center_lng && (
-                          <Marker
-                            position={[c.center_lat, c.center_lng]}
-                            icon={L.divIcon({
-                              className: 'ov-country-badge',
-                              html: isBlocked
-                                ? `<div style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap;background:#000000;border:2.5px solid #FFFFFF;border-radius:9999px;padding:2px 9px;box-shadow:0 0 0 2px #000000,0 4px 12px rgba(0,0,0,0.85);cursor:pointer;">
-                                     <span style="font-size:9px;font-weight:800;color:#CBD5E1;">${c.code}</span>
-                                     <span style="font-size:10px;font-weight:800;color:#FFFFFF;">${c.name}</span>
-                                   </div>`
-                                : `<div style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap;background:rgba(11,17,32,0.88);border:1.5px solid ${isFocused ? '#FFFFFF' : 'rgba(226,232,240,0.5)'};border-radius:9999px;padding:2px 8px;box-shadow:0 2px 10px rgba(0,0,0,0.65);cursor:pointer;">
-                                     <span style="font-size:9px;font-weight:800;color:#93C5FD;">${c.code}</span>
-                                     <span style="font-size:10px;font-weight:700;color:#F8FAFC;">${c.name}</span>
-                                   </div>`,
-                              iconSize: [120, 22],
-                              iconAnchor: [55, 11],
-                            })}
-                            eventHandlers={{
-                              click: () => handleTouchCountry(c.name),
-                            }}
-                          />
-                        )}
+                        {c.center_lat && c.center_lng && (() => {
+                          const goods = getCountryTradeGoods(c.name);
+                          const goodsHtml = goods
+                            .map((g) =>
+                              isBlocked
+                                ? `<span style="position:relative;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:4px;background:rgba(127,29,29,0.85);border:1px solid #EF4444;font-size:9px;">
+                                     <span style="opacity:0.4;text-decoration:line-through;">${g.icon}</span>
+                                     <span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#FCA5A5;font-size:10px;font-weight:900;">✕</span>
+                                   </span>`
+                                : `<span style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:4px;background:rgba(15,23,42,0.86);border:1px solid rgba(148,163,184,0.35);font-size:9px;">${g.icon}</span>`
+                            )
+                            .join('');
+                          return (
+                            <Marker
+                              position={[c.center_lat, c.center_lng]}
+                              icon={L.divIcon({
+                                className: 'ov-country-badge',
+                                html: `<div style="display:inline-flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;">
+                                         ${
+                                           isBlocked
+                                             ? `<div style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap;background:#000000;border:2.5px solid #FFFFFF;border-radius:9999px;padding:2px 9px;box-shadow:0 0 0 2px #000000,0 4px 12px rgba(0,0,0,0.85);">
+                                                  <span style="font-size:9px;font-weight:800;color:#CBD5E1;">${c.code}</span>
+                                                  <span style="font-size:10px;font-weight:800;color:#FFFFFF;">${c.name}</span>
+                                                </div>`
+                                             : `<div style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap;background:rgba(11,17,32,0.88);border:1.5px solid ${isFocused ? '#FFFFFF' : 'rgba(226,232,240,0.5)'};border-radius:9999px;padding:2px 8px;box-shadow:0 2px 10px rgba(0,0,0,0.65);">
+                                                  <span style="font-size:9px;font-weight:800;color:#93C5FD;">${c.code}</span>
+                                                  <span style="font-size:10px;font-weight:700;color:#F8FAFC;">${c.name}</span>
+                                                </div>`
+                                         }
+                                         ${
+                                           goods.length > 0
+                                             ? `<div style="display:inline-flex;align-items:center;gap:2px;padding:1px 3px;border-radius:6px;background:${
+                                                 isBlocked ? 'rgba(69,10,10,0.92)' : 'rgba(11,17,32,0.8)'
+                                               };border:1px solid ${isBlocked ? 'rgba(239,68,68,0.75)' : 'rgba(56,189,248,0.3)'};">${goodsHtml}</div>`
+                                             : ''
+                                         }
+                                       </div>`,
+                                iconSize: [140, 40],
+                                iconAnchor: [70, 12],
+                              })}
+                              eventHandlers={{
+                                click: () => handleTouchCountry(c.name),
+                              }}
+                            />
+                          );
+                        })()}
                       </React.Fragment>
                     );
                   })}
@@ -852,9 +932,11 @@ export const OverviewPage: React.FC = () => {
                     return overview.state_cards.map((st: any) => {
                       const coords = st.boundary_geojson?.coordinates?.[0] || [];
                       const isFocused = focusedStateCode === st.code;
+                      const shortage = tradeShortages.stateShortages[st.code as NEStateCode];
+                      const missingCount = shortage?.missingItems?.length || 0;
                       const pal = STATE_GLOW_PALETTE[st.code] || { glow: '#38BDF8', core: '#BAE6FD' };
-                      const glowCol = isFocused ? '#38BDF8' : pal.glow;
-                      const coreCol = isFocused ? '#E0F2FE' : pal.core;
+                      const glowCol = isFocused ? '#38BDF8' : missingCount > 0 ? '#EF4444' : pal.glow;
+                      const coreCol = isFocused ? '#E0F2FE' : missingCount > 0 ? '#FEE2E2' : pal.core;
                       return (
                         <React.Fragment key={st.code}>
                           {/* Layer 1: Wide Luminous Outer State Glow */}
@@ -862,8 +944,8 @@ export const OverviewPage: React.FC = () => {
                             positions={coords.map((c: number[]) => [c[1], c[0]])}
                             pathOptions={{
                               color: glowCol,
-                              weight: isFocused ? 13 : focusedStateObj ? 5 : 8.5,
-                              opacity: isFocused ? 0.42 : focusedStateObj ? 0.14 : 0.34,
+                              weight: isFocused ? 13 : focusedStateObj ? 5 : missingCount > 0 ? 10 : 8.5,
+                              opacity: isFocused ? 0.42 : focusedStateObj ? 0.14 : missingCount > 0 ? 0.42 : 0.34,
                               fillOpacity: 0,
                               interactive: false,
                             }}
@@ -872,18 +954,28 @@ export const OverviewPage: React.FC = () => {
                           <Polygon
                             positions={coords.map((c: number[]) => [c[1], c[0]])}
                             pathOptions={{
-                              color: '#020617',
+                              color: missingCount > 0 && !focusedStateObj ? '#DC2626' : '#020617',
                               weight: isFocused ? 6.5 : 3.8,
                               opacity: isFocused ? 0.94 : focusedStateObj ? 0.45 : 0.88,
-                              fillColor: glowCol,
-                              fillOpacity: isFocused ? 0.10 : focusedStateObj ? 0.02 : 0.12,
+                              fillColor: missingCount > 0 ? '#FCA5A5' : glowCol,
+                              fillOpacity: isFocused ? 0.12 : focusedStateObj ? 0.02 : missingCount > 0 ? 0.30 : 0.12,
                             }}
                             eventHandlers={{
                               click: () => handleTouchState(st.code),
                             }}
                           >
                             <Tooltip sticky>
-                              {st.name} · Crit {st.supply_channels?.CRITICAL?.share_pct ?? 0}% · Reg {st.supply_channels?.REGULAR?.share_pct ?? 0}% · Bulk {st.supply_channels?.BULK?.share_pct ?? 0}%
+                              <div>
+                                <div>
+                                  <b>{st.name}</b> · Crit {st.supply_channels?.CRITICAL?.share_pct ?? 0}% · Reg {st.supply_channels?.REGULAR?.share_pct ?? 0}% · Bulk {st.supply_channels?.BULK?.share_pct ?? 0}%
+                                </div>
+                                {missingCount > 0 && (
+                                  <div style={{ marginTop: '3px', color: '#FCA5A5', fontSize: '11px' }}>
+                                    Shortage ({shortage.causingCountries.join(' & ')}):{' '}
+                                    {shortage.missingItems.map((m) => `${m.icon} ${m.name}`).join(', ')}
+                                  </div>
+                                )}
+                              </div>
                             </Tooltip>
                           </Polygon>
                           {/* Layer 3: Bright Glowing Core Rim */}

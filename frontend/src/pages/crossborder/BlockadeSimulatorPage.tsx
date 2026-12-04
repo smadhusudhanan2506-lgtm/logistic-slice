@@ -3,6 +3,7 @@ import { Flame, RotateCcw, ShieldAlert, ShieldBan } from 'lucide-react';
 import { useLogiSliceStore } from '../../store/useLogiSliceStore';
 import { InternationalGisMap } from '../../components/InternationalGisMap';
 import { api } from '../../api/client';
+import { computeShortagesForBlockedCountries, getCountryTradeGoods } from '../../data/borderTradeGoods';
 
 export const BlockadeSimulatorPage: React.FC = () => {
   const { crossBorderData, loadCrossBorder, refreshWorkspace, notify } = useLogiSliceStore();
@@ -99,6 +100,38 @@ export const BlockadeSimulatorPage: React.FC = () => {
     )
   ) as string[];
 
+  const toggleQuickCountryTrade = async (countryName: string, currentlyBlocked: boolean) => {
+    setBusy(true);
+    try {
+      if (currentlyBlocked) {
+        await api.crossBorder.resetBlockade(countryName);
+        await refreshWorkspace();
+        notify(`Restored trade corridors from ${countryName}.`);
+      } else {
+        await api.crossBorder.simulateBlockade({
+          country_name: countryName,
+          scope: 'entire',
+          target_filter: '',
+          disruption_mode: 'Full',
+          partial_reduction_pct: 100,
+          duration_days: durationDays,
+          replenishment_delay_days: delayDays,
+        });
+        await refreshWorkspace();
+        notify(`Trade Stopped: ${countryName} supply halted — affected NE states highlighted.`);
+      }
+    } catch (e: any) {
+      notify(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const blockedCountryNames = (crossBorderData?.countries || [])
+    .filter((c: any) => c.is_blocked)
+    .map((c: any) => c.name as string);
+  const tradeShortages = computeShortagesForBlockedCountries(blockedCountryNames);
+
   return (
     <div className="flex flex-col lg:flex-row h-full overflow-hidden">
       {/* Left Control Panel */}
@@ -121,6 +154,85 @@ export const BlockadeSimulatorPage: React.FC = () => {
               {crossBorderData?.scenario_mode || 'NORMAL'}
             </b>
           </div>
+        </div>
+
+        {/* Instant Trade Block / Stop Switches + Reset All Trade */}
+        <div className="p-3 rounded-xl bg-[#0E1629] border border-[#263248] space-y-2.5 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-bold text-slate-200 uppercase text-[10px] tracking-wider">
+              Quick Border Trade Controls
+            </span>
+            <button
+              disabled={busy || blockedCountryNames.length === 0}
+              onClick={handleReset}
+              className="px-2 py-1 rounded-md bg-emerald-600/85 hover:bg-emerald-500 disabled:opacity-40 text-white text-[10px] font-bold flex items-center gap-1"
+            >
+              <RotateCcw className="w-3 h-3" /> Reset All Trade
+            </button>
+          </div>
+
+          <div className="space-y-1.5">
+            {[
+              { name: 'Bangladesh', flag: '🇧🇩' },
+              { name: 'Myanmar', flag: '🇲🇲' },
+              { name: 'Bhutan', flag: '🇧🇹' },
+              { name: 'China', flag: '🇨🇳' },
+              { name: 'Nepal', flag: '🇳🇵' },
+            ].map(({ name, flag }) => {
+              const isBlockedNow = blockedCountryNames.includes(name);
+              const goods = getCountryTradeGoods(name);
+              return (
+                <div
+                  key={`switch-${name}`}
+                  className={`p-2 rounded-lg border flex items-center justify-between gap-2 transition ${
+                    isBlockedNow
+                      ? 'bg-red-950/60 border-red-500/60'
+                      : 'bg-[#182235] border-[#263248]'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="font-semibold text-white flex items-center gap-1.5">
+                      <span>{flag}</span>
+                      <span className="truncate">{name}</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1 mt-1">
+                      {goods.map((g) => (
+                        <span
+                          key={g.id}
+                          title={g.name}
+                          className={`text-[11px] px-1 rounded ${
+                            isBlockedNow
+                              ? 'bg-red-900/70 opacity-60 line-through'
+                              : 'bg-[#0E1629]'
+                          }`}
+                        >
+                          {g.icon}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  <button
+                    disabled={busy}
+                    onClick={() => toggleQuickCountryTrade(name, isBlockedNow)}
+                    className={`px-2.5 py-1 rounded-md text-[10px] font-bold shrink-0 border transition ${
+                      isBlockedNow
+                        ? 'bg-emerald-600 hover:bg-emerald-500 border-emerald-400/50 text-white'
+                        : 'bg-red-600/85 hover:bg-red-500 border-red-400/40 text-white'
+                    } disabled:opacity-50`}
+                  >
+                    {isBlockedNow ? 'Restore Trade' : 'Stop Trade'}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+
+          {tradeShortages.bannerMessage && (
+            <div className="p-2 rounded-lg bg-red-950/85 border border-red-400/50 text-[11px] text-red-200 font-medium">
+              {tradeShortages.bannerMessage} Affected states ({tradeShortages.affectedStateCodes.length}):{' '}
+              <b>{tradeShortages.affectedStateCodes.join(', ')}</b>
+            </div>
+          )}
         </div>
 
         {/* Multi-Country Checkboxes */}

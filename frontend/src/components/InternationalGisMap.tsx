@@ -31,6 +31,12 @@ import {
   DIGITAL_TWIN_ROADS,
   DIGITAL_TWIN_SPINE,
 } from '../data/digitalTwinRoads';
+import {
+  computeShortagesForBlockedCountries,
+  getCountryTradeGoods,
+  NE_STATE_NAMES,
+  NEStateCode,
+} from '../data/borderTradeGoods';
 
 const STATE_GLOW_PALETTE: Record<string, { glow: string; core: string }> = {
   AS: { glow: '#0EA5E9', core: '#7DD3FC' },
@@ -104,13 +110,40 @@ const COUNTRY_ICONS_META: Record<string, { flag: string; icons: string; imports:
 
 const makeCountryBadge = (name: string, isBlocked: boolean) => {
   const meta = COUNTRY_ICONS_META[name] || { flag: '', icons: '' };
+  const items = getCountryTradeGoods(name);
+  const goodsHtml = items
+    .map((item) =>
+      isBlocked
+        ? `<span title="${item.name} (Stopped)" style="position:relative;display:inline-flex;align-items:center;justify-content:center;width:19px;height:19px;border-radius:5px;background:rgba(127,29,29,0.88);border:1px solid #EF4444;font-size:11px;line-height:1;">
+             <span style="opacity:0.4;filter:grayscale(85%);text-decoration:line-through;">${item.icon}</span>
+             <span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#FCA5A5;font-size:12px;font-weight:900;text-shadow:0 0 3px #000;">✕</span>
+           </span>`
+        : `<span title="${item.name} (Active)" style="display:inline-flex;align-items:center;justify-content:center;width:19px;height:19px;border-radius:5px;background:rgba(15,23,42,0.88);border:1px solid rgba(148,163,184,0.35);font-size:11px;line-height:1;">
+             ${item.icon}
+           </span>`
+    )
+    .join('');
+
   return L.divIcon({
     className: 'country-label-icon',
-    html: isBlocked
-      ? `<div style="display:inline-flex;align-items:center;gap:4px;background:#000000;border:2px solid #FFFFFF;color:#FFFFFF;padding:1px 8px;border-radius:6px;font-size:10px;font-weight:800;white-space:nowrap;box-shadow:0 0 12px rgba(0,0,0,0.9);">${meta.flag} ${name}</div>`
-      : `<div style="display:inline-flex;align-items:center;gap:4px;background:rgba(11,17,32,0.9);border:1px solid rgba(56,189,248,0.45);color:#E2E8F0;padding:1px 7px;border-radius:5px;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,0.6);">${meta.flag} ${name}</div>`,
-    iconSize: [115, 20],
-    iconAnchor: [57, 10],
+    html: `<div style="display:inline-flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;">
+             ${
+               isBlocked
+                 ? `<div style="display:inline-flex;align-items:center;gap:4px;background:#000000;border:2px solid #FFFFFF;color:#FFFFFF;padding:1px 8px;border-radius:6px;font-size:10px;font-weight:800;white-space:nowrap;box-shadow:0 0 12px rgba(0,0,0,0.9);">${meta.flag} ${name}</div>`
+                 : `<div style="display:inline-flex;align-items:center;gap:4px;background:rgba(11,17,32,0.9);border:1px solid rgba(56,189,248,0.45);color:#E2E8F0;padding:1px 7px;border-radius:5px;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,0.6);">${meta.flag} ${name}</div>`
+             }
+             ${
+               items.length > 0
+                 ? `<div style="display:inline-flex;align-items:center;gap:2px;padding:2px 4px;border-radius:7px;background:${
+                     isBlocked ? 'rgba(69,10,10,0.92)' : 'rgba(11,17,32,0.84)'
+                   };border:1px solid ${
+                     isBlocked ? 'rgba(239,68,68,0.75)' : 'rgba(56,189,248,0.32)'
+                   };box-shadow:0 2px 10px rgba(0,0,0,0.65);">${goodsHtml}</div>`
+                 : ''
+             }
+           </div>`,
+    iconSize: [148, 44],
+    iconAnchor: [74, 14],
   });
 };
 
@@ -131,6 +164,7 @@ export const InternationalGisMap: React.FC<{
   const [showLayers, setShowLayers] = useState(false);
   const [showLegend, setShowLegend] = useState(true);
   const [basemap, setBasemap] = useState<'satellite' | 'street'>('satellite');
+  const [tradeBusy, setTradeBusy] = useState<string | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const [layers, setLayers] = useState({
     internationalBoundaries: true,
@@ -200,30 +234,57 @@ export const InternationalGisMap: React.FC<{
     try {
       await api.crossBorder.resetBlockade(countryName);
       await refreshWorkspace();
-      notify(countryName ? `Restored ${countryName} normal supply corridors.` : 'All cross-border corridors restored.');
+      notify(countryName ? `Restored ${countryName} normal supply corridors.` : 'All cross-border trade restored to normal.');
     } catch (e: any) {
       notify(e.message);
     }
   };
 
+  const handleToggleCountryTrade = async (countryName: string, isBlockedNow: boolean) => {
+    setTradeBusy(countryName);
+    try {
+      if (isBlockedNow) {
+        await handleQuickCountryReset(countryName);
+      } else {
+        await handleQuickCountryBlock(countryName);
+      }
+    } finally {
+      setTradeBusy(null);
+    }
+  };
+
+  const blockedCountryNames = (crossBorderData.countries || [])
+    .filter((c: any) => c.is_blocked)
+    .map((c: any) => c.name as string);
+  const tradeShortages = computeShortagesForBlockedCountries(blockedCountryNames);
+
   return (
     <div className={`relative w-full ${heightClass} flex overflow-hidden bg-[#090E1A]`}>
       <div className="relative flex-1 h-full">
-        {/* Top Status Pill */}
-        <div className="absolute top-3 left-3 z-[450] flex flex-wrap items-center gap-2">
-          <div
-            className={`px-3 py-1.5 rounded-full backdrop-blur-md border text-[11px] font-bold shadow-xl flex items-center gap-2 ${
-              crossBorderData.is_normal_mode
-                ? 'bg-[#0B1120]/82 border-emerald-500/40 text-emerald-300'
-                : 'bg-red-950/85 border-red-500/50 text-red-200'
-            }`}
-          >
-            <span className={`w-2 h-2 rounded-full ${crossBorderData.is_normal_mode ? 'bg-emerald-400 animate-pulse' : 'bg-red-400 animate-pulse'}`} />
-            <span>{crossBorderData.scenario_mode}</span>
+        {/* Top Status Pill & Live Shortage Banner (Cleared of left zoom stack) */}
+        <div className="absolute top-3 left-14 z-[450] flex flex-col gap-1.5 max-w-[calc(100%-300px)]">
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              className={`px-3 py-1.5 rounded-full backdrop-blur-md border text-[11px] font-bold shadow-xl flex items-center gap-2 ${
+                crossBorderData.is_normal_mode
+                  ? 'bg-[#0B1120]/82 border-emerald-500/40 text-emerald-300'
+                  : 'bg-red-950/85 border-red-500/50 text-red-200'
+              }`}
+            >
+              <span className={`w-2 h-2 rounded-full ${crossBorderData.is_normal_mode ? 'bg-emerald-400 animate-pulse' : 'bg-red-400 animate-pulse'}`} />
+              <span>{crossBorderData.scenario_mode}</span>
+            </div>
+            <div className="px-2.5 py-1.5 rounded-full bg-[#0B1120]/75 backdrop-blur-md border border-amber-400/35 text-[11px] text-amber-300 font-semibold shadow-lg">
+              SIMULATED DEMO LOGISTICS · NOT ACTUAL BORDER CLOSURE
+            </div>
           </div>
-          <div className="px-2.5 py-1.5 rounded-full bg-[#0B1120]/75 backdrop-blur-md border border-amber-400/35 text-[11px] text-amber-300 font-semibold shadow-lg">
-            SIMULATED DEMO LOGISTICS · NOT ACTUAL BORDER CLOSURE
-          </div>
+
+          {tradeShortages.bannerMessage && (
+            <div className="px-3 py-1.5 rounded-xl bg-red-950/92 backdrop-blur-md border border-red-400/60 text-[11px] font-semibold text-red-100 shadow-2xl flex items-center gap-2 w-fit">
+              <AlertTriangle className="w-3.5 h-3.5 text-red-300 shrink-0" />
+              <span>{tradeShortages.bannerMessage}</span>
+            </div>
+          )}
         </div>
 
         {/* Left Vertical Tactical Zoom & Navigation Stack */}
@@ -313,6 +374,46 @@ export const InternationalGisMap: React.FC<{
           </div>
         )}
 
+        {/* Bottom-Right Floating Country Trade Toggle Dock + Reset All Trade */}
+        <div className="absolute bottom-11 right-3 z-[450] bg-[#0B1120]/88 backdrop-blur-md border border-white/15 rounded-xl p-2 shadow-2xl flex flex-wrap items-center justify-end gap-1.5 max-w-[540px]">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1">
+            Border Trade:
+          </span>
+          {(crossBorderData.countries || []).map((c: any) => {
+            const meta = COUNTRY_ICONS_META[c.name] || { flag: '' };
+            const isBlocked = Boolean(c.is_blocked);
+            const busyHere = tradeBusy === c.name;
+            return (
+              <button
+                key={`dock-${c.code}`}
+                disabled={busyHere}
+                onClick={() => handleToggleCountryTrade(c.name, isBlocked)}
+                title={isBlocked ? `Restore ${c.name} trade` : `Block / Stop Trade from ${c.name}`}
+                className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition flex items-center gap-1 ${
+                  isBlocked
+                    ? 'bg-red-950/90 border-red-400/75 text-red-100 hover:bg-red-900'
+                    : 'bg-slate-900/90 border-emerald-500/35 text-slate-200 hover:border-red-400/60 hover:text-white'
+                } disabled:opacity-50`}
+              >
+                <span>{meta.flag}</span>
+                <span>{c.name}</span>
+                <span className={`text-[9px] font-extrabold ${isBlocked ? 'text-red-300' : 'text-emerald-400'}`}>
+                  {busyHere ? '...' : isBlocked ? '✕ STOPPED' : '● ON'}
+                </span>
+              </button>
+            );
+          })}
+          {blockedCountryNames.length > 0 && (
+            <button
+              onClick={() => handleQuickCountryReset()}
+              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center gap-1 shadow-lg"
+            >
+              <RotateCcw className="w-3 h-3" />
+              Reset All Trade
+            </button>
+          )}
+        </div>
+
         {/* Bottom-Left Legend */}
         <div className="absolute bottom-6 left-3 z-[450]">
           <button
@@ -328,6 +429,7 @@ export const InternationalGisMap: React.FC<{
               <LRow color="#38BDF8" label="Glowy Blue Digital Twin Roadways" />
               <LRow color="#BAE6FD" dashed label="Hatched State Railway Track" />
               <LRow color="#FFFFFF" label="Thick Black & White = Blocked Country" />
+              <LRow color="#FCA5A5" label="Light Red State = Import Shortage" />
               <LRow color="#10B981" label="Open Border Gateway / Active Link" />
               <LRow color="#F97316" label="Delayed / Disaster-Impacted Link" />
               <div className="text-[10px] text-slate-400 pt-1 border-t border-white/10">
@@ -465,21 +567,25 @@ export const InternationalGisMap: React.FC<{
           {layers.indianStates &&
             overview.state_cards.map((st: any) => {
               const ring = st.boundary_geojson?.coordinates?.[0] || [];
-              const hasBlockedDep = crossBorderData.dependencies.some(
-                (d: any) => d.receiving_state === st.code && d.current_corridor_status === 'Disrupted'
-              );
+              const shortage = tradeShortages.stateShortages[st.code as NEStateCode];
+              const missingCount = shortage?.missingItems?.length || 0;
+              const hasBlockedDep =
+                missingCount > 0 ||
+                crossBorderData.dependencies.some(
+                  (d: any) => d.receiving_state === st.code && d.current_corridor_status === 'Disrupted'
+                );
               const isFocused = inspected?.kind === 'state' && inspected.code === st.code;
               const pal = STATE_GLOW_PALETTE[st.code] || { glow: '#38BDF8', core: '#BAE6FD' };
-              const glowCol = isFocused ? '#38BDF8' : hasBlockedDep ? '#F97316' : pal.glow;
-              const coreCol = isFocused ? '#E0F2FE' : hasBlockedDep ? '#FED7AA' : pal.core;
+              const glowCol = isFocused ? '#38BDF8' : missingCount > 0 ? '#EF4444' : hasBlockedDep ? '#F97316' : pal.glow;
+              const coreCol = isFocused ? '#E0F2FE' : missingCount > 0 ? '#FEE2E2' : hasBlockedDep ? '#FED7AA' : pal.core;
               return (
                 <React.Fragment key={st.code}>
                   <Polygon
                     positions={toRing(ring)}
                     pathOptions={{
                       color: glowCol,
-                      weight: isFocused ? 13 : 8.5,
-                      opacity: isFocused ? 0.44 : 0.34,
+                      weight: isFocused ? 13 : missingCount > 0 ? 10 : 8.5,
+                      opacity: isFocused ? 0.44 : missingCount > 0 ? 0.42 : 0.34,
                       fillOpacity: 0,
                       interactive: false,
                     }}
@@ -487,18 +593,34 @@ export const InternationalGisMap: React.FC<{
                   <Polygon
                     positions={toRing(ring)}
                     pathOptions={{
-                      color: '#020617',
-                      weight: isFocused ? 6.5 : 3.8,
-                      opacity: 0.9,
-                      fillColor: glowCol,
-                      fillOpacity: isFocused ? 0.12 : 0.10,
+                      color: missingCount > 0 ? '#DC2626' : '#020617',
+                      weight: isFocused ? 6.5 : missingCount > 0 ? 3.5 : 3.8,
+                      opacity: 0.92,
+                      fillColor: missingCount > 0 ? '#FCA5A5' : glowCol,
+                      fillOpacity: isFocused ? 0.14 : missingCount > 0 ? 0.32 : 0.10,
                     }}
                     eventHandlers={{
                       click: () => setInspected({ kind: 'state', code: st.code }),
                     }}
                   >
                     <Tooltip sticky>
-                      <strong>{st.name} ({st.code})</strong> · {hasBlockedDep ? 'Inbound Supply Disrupted' : st.operational_status} · Click to Zoom In
+                      <div>
+                        <strong>{st.name} ({st.code})</strong> ·{' '}
+                        {missingCount > 0
+                          ? `Shortage (${shortage.causingCountries.join(' & ')})`
+                          : hasBlockedDep
+                          ? 'Inbound Supply Disrupted'
+                          : st.operational_status}
+                        {missingCount > 0 && (
+                          <div style={{ marginTop: '4px', fontSize: '11px' }}>
+                            Missing:{' '}
+                            {shortage.missingItems.map((m) => `${m.icon} ${m.name}`).join(', ')}
+                          </div>
+                        )}
+                        <div style={{ fontSize: '10px', opacity: 0.85, marginTop: '2px' }}>
+                          Click for Shortage Details &amp; Zoom
+                        </div>
+                      </div>
                     </Tooltip>
                   </Polygon>
                   <Polygon
@@ -759,21 +881,45 @@ export const InternationalGisMap: React.FC<{
                   {/* Separated Import vs Export Trade Goods */}
                   {(() => {
                     const meta = COUNTRY_ICONS_META[c.name];
-                    if (!meta) return null;
+                    const items = getCountryTradeGoods(c.name);
+                    if (!meta && items.length === 0) return null;
                     return (
-                      <div className="bg-[#182235] border border-[#263248] rounded-lg p-3 space-y-2 text-[11px]">
+                      <div className="bg-[#182235] border border-[#263248] rounded-lg p-3 space-y-2.5 text-[11px]">
                         <div>
-                          <div className="font-bold text-orange-300 uppercase text-[10px] mb-1">
-                            Goods Imported to NE India ({meta.icons})
+                          <div className="font-bold text-orange-300 uppercase text-[10px] mb-1.5 flex items-center justify-between">
+                            <span>Goods Supplied to NE India ({items.length})</span>
+                            {c.is_blocked && <span className="text-red-400 font-extrabold">✕ HALTED</span>}
                           </div>
-                          <div className="text-slate-200">{meta.imports.join(' · ')}</div>
-                        </div>
-                        <div className="pt-1.5 border-t border-[#263248]">
-                          <div className="font-bold text-emerald-300 uppercase text-[10px] mb-1">
-                            Goods Exported from NE India (Not Shortage Risk)
+                          <div className="space-y-1.5">
+                            {items.map((item) => (
+                              <div
+                                key={item.id}
+                                className={`px-2 py-1.5 rounded-lg border flex items-center justify-between gap-2 ${
+                                  c.is_blocked
+                                    ? 'bg-red-950/60 border-red-500/50 text-red-200'
+                                    : 'bg-[#0E1629] border-[#263248] text-slate-100'
+                                }`}
+                              >
+                                <span className={`flex items-center gap-1.5 font-semibold ${c.is_blocked ? 'line-through opacity-75' : ''}`}>
+                                  <span className="text-sm">{item.icon}</span>
+                                  <span>{item.name}</span>
+                                </span>
+                                <span className="text-[10px] text-slate-300 text-right shrink-0">
+                                  {c.is_blocked ? '✕ ' : ''}
+                                  {item.affectedStates.map((sc) => NE_STATE_NAMES[sc] || sc).join(', ')}
+                                </span>
+                              </div>
+                            ))}
                           </div>
-                          <div className="text-slate-300">{meta.exports.join(' · ')}</div>
                         </div>
+                        {meta && (
+                          <div className="pt-1.5 border-t border-[#263248]">
+                            <div className="font-bold text-emerald-300 uppercase text-[10px] mb-1">
+                              Goods Exported from NE India (Not Shortage Risk)
+                            </div>
+                            <div className="text-slate-300">{meta.exports.join(' · ')}</div>
+                          </div>
+                        )}
                       </div>
                     );
                   })()}
@@ -869,19 +1015,69 @@ export const InternationalGisMap: React.FC<{
 
           {inspected.kind === 'state' && (() => {
             const stDeps = crossBorderData.dependencies.filter((d: any) => d.receiving_state === inspected.code);
+            const shortage = tradeShortages.stateShortages[inspected.code as NEStateCode];
+            const missingItems = shortage?.missingItems || [];
             return (
               <>
                 <div className="p-3.5 border-b border-[#263248] bg-[#0E1629] flex items-center justify-between">
                   <div className="text-xs font-bold text-white">
-                    Inbound Dependencies — {inspected.code}
+                    {shortage?.stateName || inspected.code} — Shortage &amp; Dependencies
                   </div>
                   <button onClick={() => setInspected(null)} className="p-1 text-slate-400 hover:text-white">
                     <X className="w-4 h-4" />
                   </button>
                 </div>
-                <div className="p-3.5 overflow-y-auto space-y-2 text-xs">
+                <div className="p-3.5 overflow-y-auto space-y-3 text-xs">
+                  {missingItems.length > 0 ? (
+                    <div className="p-3 rounded-xl bg-red-950/75 border border-red-400/60 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="text-red-200 font-bold flex items-center gap-1.5">
+                            <AlertTriangle className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                            <span>Border Trade Shortage Active</span>
+                          </div>
+                          <div className="text-[11px] text-red-300 mt-0.5">
+                            Causing Country: <b>{shortage.causingCountries.join(', ')}</b>
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => handleQuickCountryReset()}
+                          className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-[10px] font-bold text-white shrink-0"
+                        >
+                          Reset All Trade
+                        </button>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        {missingItems.map((m) => (
+                          <div
+                            key={m.id}
+                            className="p-2 rounded-lg bg-[#140B0F] border border-red-500/35 space-y-0.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-white flex items-center gap-1.5">
+                                <span className="text-sm">{m.icon}</span>
+                                <span>{m.name}</span>
+                              </span>
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-red-500/20 text-red-200 font-semibold">
+                                {m.countries.join(' / ')}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-300 leading-snug">
+                              {m.whyItMatters}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-200 text-[11px]">
+                      All cross-border import items for <b>{shortage?.stateName || inspected.code}</b> are flowing normally.
+                    </div>
+                  )}
+
                   {stDeps.length === 0 ? (
-                    <div className="text-slate-400">No cross-border dependencies configured for {inspected.code}.</div>
+                    <div className="text-slate-400">No extra corridor telemetry items configured for {inspected.code}.</div>
                   ) : (
                     stDeps.map((d: any) => (
                       <div key={d.dependency_id} className="p-2.5 rounded-lg bg-[#182235] border border-[#263248] space-y-1">
