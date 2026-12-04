@@ -30,38 +30,40 @@ import {
 import { useLogiSliceStore } from '../store/useLogiSliceStore';
 import { api } from '../api/client';
 
-const OverviewMapZoomController: React.FC<{ focusedState: any | null }> = ({ focusedState }) => {
+const OverviewMapZoomController: React.FC<{ focusedTarget: any | null }> = ({ focusedTarget }) => {
   const map = useMap();
   useEffect(() => {
     setTimeout(() => map.invalidateSize(), 120);
   }, [map]);
   useEffect(() => {
-    if (!focusedState) {
+    if (!focusedTarget) {
       map.flyToBounds(
         [
-          [21.85, 88.0],
-          [29.35, 97.35],
+          [21.25, 86.8],
+          [29.65, 98.15],
         ],
         { padding: [14, 14], duration: 0.7 }
       );
       return;
     }
-    const coords: number[][] = focusedState.boundary_geojson?.coordinates?.[0] || [];
+    const coords: number[][] = focusedTarget.boundary_geojson?.coordinates?.[0] || [];
     if (coords.length >= 3) {
       const bounds = L.latLngBounds(coords.map((c: number[]) => [c[1], c[0]] as [number, number]));
       map.flyToBounds(bounds, { padding: [24, 24], maxZoom: 9, duration: 0.75 });
-    } else if (focusedState.center_lat && focusedState.center_lng) {
-      map.flyTo([focusedState.center_lat, focusedState.center_lng], 8, { duration: 0.75 });
+    } else if (focusedTarget.center_lat && focusedTarget.center_lng) {
+      map.flyTo([focusedTarget.center_lat, focusedTarget.center_lng], 7, { duration: 0.75 });
     }
-  }, [focusedState?.code, map]);
+  }, [focusedTarget?.code, focusedTarget?.name, map]);
   return null;
 };
 
 export const OverviewPage: React.FC = () => {
   const {
     overview,
+    crossBorderData,
     selectedStateCode,
     loadOverview,
+    loadCrossBorder,
     selectState,
     setActivePage,
     setHighlightedShipmentId,
@@ -71,15 +73,50 @@ export const OverviewPage: React.FC = () => {
   } = useLogiSliceStore();
   const [logisticsStateCode, setLogisticsStateCode] = useState<string>(selectedStateCode || 'AS');
   const [focusedStateCode, setFocusedStateCode] = useState<string | null>(null);
+  const [focusedCountryName, setFocusedCountryName] = useState<string | null>(null);
+  const [blockActionLoading, setBlockActionLoading] = useState(false);
 
   const handleTouchState = (code: string | null) => {
+    setFocusedCountryName(null);
     setFocusedStateCode(code);
     if (code) setLogisticsStateCode(code);
   };
 
+  const handleTouchCountry = (countryName: string | null) => {
+    setFocusedStateCode(null);
+    setFocusedCountryName(countryName);
+  };
+
+  const handleToggleCountryBlock = async (countryName: string, isBlocked: boolean) => {
+    setBlockActionLoading(true);
+    try {
+      if (isBlocked) {
+        await api.crossBorder.resetBlockade(countryName);
+        notify(`Restored cross-border corridors for ${countryName}.`);
+      } else {
+        await api.crossBorder.simulateBlockade({
+          country_name: countryName,
+          scope: 'entire',
+          target_filter: '',
+          disruption_mode: 'Full',
+          partial_reduction_pct: 100,
+          duration_days: 20,
+          replenishment_delay_days: 5,
+        });
+        notify(`Blocked ${countryName} cross-border corridors across maps.`);
+      }
+      await refreshWorkspace();
+    } catch (e: any) {
+      notify(e.message || 'Failed to update country blockade status');
+    } finally {
+      setBlockActionLoading(false);
+    }
+  };
+
   useEffect(() => {
     loadOverview();
-  }, [loadOverview]);
+    loadCrossBorder();
+  }, [loadOverview, loadCrossBorder]);
 
   useEffect(() => {
     if (selectedStateCode) setLogisticsStateCode(selectedStateCode);
@@ -519,6 +556,11 @@ export const OverviewPage: React.FC = () => {
             const focusedStateObj = focusedStateCode
               ? overview.state_cards.find((c: any) => c.code === focusedStateCode) || null
               : null;
+            const focusedCountryObj =
+              !focusedStateObj && focusedCountryName && crossBorderData?.countries
+                ? crossBorderData.countries.find((c: any) => c.name === focusedCountryName) || null
+                : null;
+            const focusedTarget = focusedStateObj || focusedCountryObj;
             return (
               <div className="bg-[#111827] border border-[#263248] rounded-xl overflow-hidden flex flex-col">
                 <div className="px-4 py-2.5 border-b border-[#263248] flex flex-wrap items-center justify-between gap-2">
@@ -526,7 +568,9 @@ export const OverviewPage: React.FC = () => {
                     <span className="text-xs font-bold text-white uppercase tracking-wider truncate">
                       {focusedStateObj
                         ? `Zoomed: ${focusedStateObj.name} (${focusedStateObj.code})`
-                        : 'NE India Digital Twin Map (8 States)'}
+                        : focusedCountryObj
+                        ? `Neighbour: ${focusedCountryObj.name} (${focusedCountryObj.code})`
+                        : 'NE India & Neighbours Digital Twin Map'}
                     </span>
                     {focusedStateObj && (
                       <span
@@ -537,6 +581,17 @@ export const OverviewPage: React.FC = () => {
                         }`}
                       >
                         {focusedStateObj.operational_status}
+                      </span>
+                    )}
+                    {focusedCountryObj && (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                          focusedCountryObj.is_blocked
+                            ? 'bg-zinc-950 text-white border border-white'
+                            : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                        }`}
+                      >
+                        {focusedCountryObj.is_blocked ? 'Interrupted (B&W)' : 'Open Corridor'}
                       </span>
                     )}
                   </div>
@@ -556,8 +611,34 @@ export const OverviewPage: React.FC = () => {
                           Reset Zoom
                         </button>
                       </>
+                    ) : focusedCountryObj ? (
+                      <>
+                        <button
+                          disabled={blockActionLoading}
+                          onClick={() =>
+                            handleToggleCountryBlock(focusedCountryObj.name, !!focusedCountryObj.is_blocked)
+                          }
+                          className={`px-2.5 py-1 rounded text-[11px] font-semibold border transition ${
+                            focusedCountryObj.is_blocked
+                              ? 'bg-emerald-600/25 hover:bg-emerald-600/45 border-emerald-400/50 text-emerald-200'
+                              : 'bg-zinc-950 hover:bg-zinc-900 border-white/80 text-white'
+                          } disabled:opacity-50`}
+                        >
+                          {blockActionLoading
+                            ? 'Updating...'
+                            : focusedCountryObj.is_blocked
+                            ? `Restore ${focusedCountryObj.name}`
+                            : `Block ${focusedCountryObj.name}`}
+                        </button>
+                        <button
+                          onClick={() => handleTouchCountry(null)}
+                          className="px-2.5 py-1 rounded bg-sky-600/25 hover:bg-sky-600/45 border border-sky-400/40 text-[11px] text-sky-200 font-semibold"
+                        >
+                          Reset Zoom
+                        </button>
+                      </>
                     ) : (
-                      <span className="text-[11px] text-slate-400">Touch state to zoom</span>
+                      <span className="text-[11px] text-slate-400">Touch state or country to zoom & block</span>
                     )}
                   </div>
                 </div>
@@ -590,6 +671,47 @@ export const OverviewPage: React.FC = () => {
                     </div>
                   )}
 
+                  {/* Floating Dark Glass Info Badge when a Neighbouring Country is Zoomed In */}
+                  {focusedCountryObj && (
+                    <div
+                      className={`absolute top-3 left-14 z-[450] backdrop-blur-md rounded-xl p-2.5 text-xs shadow-2xl space-y-2 max-w-[245px] border ${
+                        focusedCountryObj.is_blocked
+                          ? 'bg-black/95 border-white text-white'
+                          : 'bg-[#0B1120]/90 border-sky-400/40 text-white'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold">
+                          {focusedCountryObj.code} · {focusedCountryObj.name}
+                        </span>
+                        <span className="text-[10px] text-slate-300">Neighbour</span>
+                      </div>
+                      <div className="text-[10px] text-slate-300">
+                        Links NE States:{' '}
+                        <b className="text-white">
+                          {(focusedCountryObj.bordering_states || []).join(', ') || 'NE Corridor'}
+                        </b>
+                      </div>
+                      <button
+                        disabled={blockActionLoading}
+                        onClick={() =>
+                          handleToggleCountryBlock(focusedCountryObj.name, !!focusedCountryObj.is_blocked)
+                        }
+                        className={`w-full py-1.5 px-2.5 rounded-lg text-[11px] font-bold transition ${
+                          focusedCountryObj.is_blocked
+                            ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                            : 'bg-white text-black hover:bg-slate-200'
+                        } disabled:opacity-50`}
+                      >
+                        {blockActionLoading
+                          ? 'Updating...'
+                          : focusedCountryObj.is_blocked
+                          ? `Restore ${focusedCountryObj.name}`
+                          : `Block ${focusedCountryObj.name} (B&W)`}
+                      </button>
+                    </div>
+                  )}
+
                   <MapContainer
                     center={[25.75, 92.8]}
                     zoom={6}
@@ -597,7 +719,125 @@ export const OverviewPage: React.FC = () => {
                     className="w-full h-full"
                   >
                   <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}" />
-                  <OverviewMapZoomController focusedState={focusedStateObj} />
+                  <OverviewMapZoomController focusedTarget={focusedTarget} />
+
+                  {/* 5 Neighbouring Country Outlines (Bangladesh, Bhutan, Nepal, Myanmar, China) */}
+                  {(crossBorderData?.countries || []).map((c: any) => {
+                    const coords = c.boundary_geojson?.coordinates?.[0] || [];
+                    if (coords.length < 3) return null;
+                    const pos = coords.map((p: number[]) => [p[1], p[0]] as [number, number]);
+                    const isFocused = focusedCountryObj?.name === c.name;
+                    const isBlocked = !!c.is_blocked;
+                    const baseCol = c.normal_color || '#60A5FA';
+                    return (
+                      <React.Fragment key={`ov-country-${c.code}`}>
+                        {isBlocked ? (
+                          <>
+                            <Polygon
+                              positions={pos}
+                              pathOptions={{
+                                color: '#000000',
+                                weight: isFocused ? 14 : 11,
+                                opacity: 0.98,
+                                fillColor: '#09090B',
+                                fillOpacity: isFocused ? 0.62 : 0.72,
+                              }}
+                              eventHandlers={{
+                                click: () => handleTouchCountry(c.name),
+                              }}
+                            >
+                              <Tooltip sticky>
+                                {c.name} ({c.code}) · Simulated Interruption (Click to zoom or restore)
+                              </Tooltip>
+                            </Polygon>
+                            <Polygon
+                              positions={pos}
+                              pathOptions={{
+                                color: '#FFFFFF',
+                                weight: isFocused ? 5.2 : 4.2,
+                                opacity: 1.0,
+                                fillOpacity: 0,
+                                interactive: false,
+                              }}
+                            />
+                            <Polygon
+                              positions={pos}
+                              pathOptions={{
+                                color: '#000000',
+                                weight: 2.0,
+                                dashArray: '10 6',
+                                opacity: 0.95,
+                                fillOpacity: 0,
+                                interactive: false,
+                              }}
+                            />
+                          </>
+                        ) : (
+                          <>
+                            <Polygon
+                              positions={pos}
+                              pathOptions={{
+                                color: baseCol,
+                                weight: isFocused ? 11 : focusedTarget ? 4.5 : 6.8,
+                                opacity: isFocused ? 0.36 : focusedTarget ? 0.14 : 0.25,
+                                fillOpacity: 0,
+                                interactive: false,
+                              }}
+                            />
+                            <Polygon
+                              positions={pos}
+                              pathOptions={{
+                                color: '#020617',
+                                weight: isFocused ? 5.2 : 3.0,
+                                opacity: isFocused ? 0.92 : focusedTarget ? 0.45 : 0.8,
+                                fillColor: baseCol,
+                                fillOpacity: isFocused ? 0.11 : focusedTarget ? 0.03 : 0.08,
+                              }}
+                              eventHandlers={{
+                                click: () => handleTouchCountry(c.name),
+                              }}
+                            >
+                              <Tooltip sticky>
+                                {c.name} ({c.code}) · Open Border Supplier (Click to zoom or block)
+                              </Tooltip>
+                            </Polygon>
+                            <Polygon
+                              positions={pos}
+                              pathOptions={{
+                                color: '#E2E8F0',
+                                weight: isFocused ? 2.1 : 1.3,
+                                opacity: isFocused ? 0.95 : focusedTarget ? 0.4 : 0.78,
+                                fillOpacity: 0,
+                                interactive: false,
+                              }}
+                            />
+                          </>
+                        )}
+                        {c.center_lat && c.center_lng && (
+                          <Marker
+                            position={[c.center_lat, c.center_lng]}
+                            icon={L.divIcon({
+                              className: 'ov-country-badge',
+                              html: isBlocked
+                                ? `<div style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap;background:#000000;border:2.5px solid #FFFFFF;border-radius:9999px;padding:2px 9px;box-shadow:0 0 0 2px #000000,0 4px 12px rgba(0,0,0,0.85);cursor:pointer;">
+                                     <span style="font-size:9px;font-weight:800;color:#CBD5E1;">${c.code}</span>
+                                     <span style="font-size:10px;font-weight:800;color:#FFFFFF;">${c.name}</span>
+                                   </div>`
+                                : `<div style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap;background:rgba(11,17,32,0.88);border:1.5px solid ${isFocused ? '#FFFFFF' : 'rgba(226,232,240,0.5)'};border-radius:9999px;padding:2px 8px;box-shadow:0 2px 10px rgba(0,0,0,0.65);cursor:pointer;">
+                                     <span style="font-size:9px;font-weight:800;color:#93C5FD;">${c.code}</span>
+                                     <span style="font-size:10px;font-weight:700;color:#F8FAFC;">${c.name}</span>
+                                   </div>`,
+                              iconSize: [120, 22],
+                              iconAnchor: [55, 11],
+                            })}
+                            eventHandlers={{
+                              click: () => handleTouchCountry(c.name),
+                            }}
+                          />
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
                   {(() => {
                     const STATE_GLOW_PALETTE: Record<string, { glow: string; core: string }> = {
                       AS: { glow: '#0EA5E9', core: '#7DD3FC' }, // Electric Cyan
@@ -662,8 +902,8 @@ export const OverviewPage: React.FC = () => {
                     });
                   })()}
 
-                  {/* DEFAULT MODE (No state touched): ONLY Clean Single Glowy Blue Digital Twin Spine */}
-                  {!focusedStateObj &&
+                  {/* DEFAULT MODE (Neither state nor country touched): ONLY Clean Single Glowy Blue Digital Twin Spine */}
+                  {!focusedTarget &&
                     DIGITAL_TWIN_SPINE.map((sp) => (
                       <React.Fragment key={sp.id}>
                         <Polyline
@@ -683,7 +923,7 @@ export const OverviewPage: React.FC = () => {
                       </React.Fragment>
                     ))}
 
-                  {!focusedStateObj &&
+                  {!focusedTarget &&
                     DIGITAL_TWIN_HUBS.filter(
                       (h) => h.role === 'key_hub' && ['AS', 'AR', 'SK', 'ML', 'NL', 'MN', 'MZ', 'TR'].includes(h.region)
                     ).map((hub) => (
@@ -849,6 +1089,72 @@ export const OverviewPage: React.FC = () => {
                       )}
                     </>
                   )}
+                  {/* ZOOMED-IN NEIGHBOUR COUNTRY MODE: Real Country Roadways (Glowy Blue, or Thick B&W when Blocked) */}
+                  {focusedCountryObj && (
+                    <>
+                      {DIGITAL_TWIN_ROADS.filter((rd) => rd.region === focusedCountryObj.code).map((rd) => {
+                        const blockedCountry = !!focusedCountryObj.is_blocked;
+                        return (
+                          <React.Fragment key={`zoom-croad-${rd.id}`}>
+                            <Polyline
+                              positions={rd.coords}
+                              pathOptions={{
+                                color: blockedCountry ? '#000000' : '#1D4ED8',
+                                weight: blockedCountry ? 9.5 : 8.5,
+                                opacity: blockedCountry ? 0.95 : 0.24,
+                              }}
+                            />
+                            <Polyline
+                              positions={rd.coords}
+                              pathOptions={{
+                                color: blockedCountry ? '#FFFFFF' : '#0EA5E9',
+                                weight: blockedCountry ? 4.0 : 4.5,
+                                opacity: blockedCountry ? 0.96 : 0.48,
+                              }}
+                            />
+                            <Polyline
+                              positions={rd.coords}
+                              pathOptions={{
+                                color: blockedCountry ? '#000000' : '#7DD3FC',
+                                weight: 1.8,
+                                dashArray: blockedCountry ? '8 6' : undefined,
+                                opacity: 0.98,
+                              }}
+                            >
+                              <Tooltip sticky>
+                                {rd.name} ·{' '}
+                                <b>
+                                  {blockedCountry
+                                    ? 'Simulated Interruption (Click Reset or Restore)'
+                                    : 'Active Cross-Border Feedway'}
+                                </b>
+                              </Tooltip>
+                            </Polyline>
+                          </React.Fragment>
+                        );
+                      })}
+
+                      {DIGITAL_TWIN_HUBS.filter((h) => h.region === focusedCountryObj.code).map((hub) => (
+                        <Marker
+                          key={`zc-hub-${hub.name}`}
+                          position={[hub.lat, hub.lng]}
+                          icon={L.divIcon({
+                            className: 'dt-zoom-hub',
+                            html: `<div style="display:flex;align-items:center;gap:4px;pointer-events:none;white-space:nowrap;">
+                                     <span style="width:10px;height:10px;border-radius:9999px;background:${
+                                       focusedCountryObj.is_blocked ? '#FFFFFF' : '#38BDF8'
+                                     };border:2px solid ${
+                              focusedCountryObj.is_blocked ? '#000000' : '#FFFFFF'
+                            };box-shadow:0 0 10px ${focusedCountryObj.is_blocked ? '#FFFFFF' : '#38BDF8'};"></span>
+                                     <span style="background:rgba(11,17,32,0.92);border:1px solid rgba(255,255,255,0.28);color:#FFFFFF;font-size:10px;font-weight:700;padding:1px 6px;border-radius:4px;">${hub.name}</span>
+                                   </div>`,
+                            iconSize: [120, 20],
+                            iconAnchor: [5, 10],
+                          })}
+                        />
+                      ))}
+                    </>
+                  )}
                 </MapContainer>
               </div>
                 {focusedStateObj && (
@@ -858,6 +1164,13 @@ export const OverviewPage: React.FC = () => {
                     <span className="inline-flex items-center gap-1.5"><span className="w-4 h-0.5 border-b-2 border-dashed border-white inline-block" /> Railways</span>
                     <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-[#38BDF8] inline-block" /> Key Hub</span>
                     <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-[#22C55E] inline-block" /> Warehouse</span>
+                  </div>
+                )}
+                {focusedCountryObj && (
+                  <div className="px-4 py-2 bg-[#0E1629] border-t border-[#263248] flex flex-wrap items-center gap-4 text-[11px] text-slate-300">
+                    <span className="inline-flex items-center gap-1.5"><span className="w-4 h-0.5 bg-[#38BDF8] inline-block" /> Open Cross-Border Highway</span>
+                    <span className="inline-flex items-center gap-1.5"><span className="w-4 h-1 bg-white border border-black inline-block" /> Interrupted Country (Thick B&amp;W)</span>
+                    <span className="text-slate-400">Synced with Corridor Blockade Simulator</span>
                   </div>
                 )}
               </div>
