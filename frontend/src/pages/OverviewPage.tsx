@@ -1,0 +1,1256 @@
+import React, { useEffect, useState } from 'react';
+import { CircleMarker, MapContainer, Marker, Polygon, Polyline, TileLayer, Tooltip, useMap } from 'react-leaflet';
+import L from 'leaflet';
+import * as turf from '@turf/turf';
+import { HazardCanvasOverlay } from '../components/HazardCanvasOverlay';
+import {
+  DIGITAL_TWIN_HUBS,
+  DIGITAL_TWIN_RAILWAYS,
+  DIGITAL_TWIN_RIVERS,
+  DIGITAL_TWIN_ROADS,
+  DIGITAL_TWIN_SPINE,
+} from '../data/digitalTwinRoads';
+import {
+  AlertTriangle,
+  ArrowRight,
+  BrainCircuit,
+  CheckCircle2,
+  FastForward,
+  Flame,
+  Grid,
+  Layers,
+  MapPin,
+  Package,
+  Play,
+  RotateCcw,
+  ShieldAlert,
+  Truck,
+  Warehouse,
+} from 'lucide-react';
+import { useLogiSliceStore } from '../store/useLogiSliceStore';
+import { api } from '../api/client';
+
+const OverviewMapZoomController: React.FC<{ focusedState: any | null }> = ({ focusedState }) => {
+  const map = useMap();
+  useEffect(() => {
+    setTimeout(() => map.invalidateSize(), 120);
+  }, [map]);
+  useEffect(() => {
+    if (!focusedState) {
+      map.flyToBounds(
+        [
+          [21.85, 88.0],
+          [29.35, 97.35],
+        ],
+        { padding: [14, 14], duration: 0.7 }
+      );
+      return;
+    }
+    const coords: number[][] = focusedState.boundary_geojson?.coordinates?.[0] || [];
+    if (coords.length >= 3) {
+      const bounds = L.latLngBounds(coords.map((c: number[]) => [c[1], c[0]] as [number, number]));
+      map.flyToBounds(bounds, { padding: [24, 24], maxZoom: 9, duration: 0.75 });
+    } else if (focusedState.center_lat && focusedState.center_lng) {
+      map.flyTo([focusedState.center_lat, focusedState.center_lng], 8, { duration: 0.75 });
+    }
+  }, [focusedState?.code, map]);
+  return null;
+};
+
+export const OverviewPage: React.FC = () => {
+  const {
+    overview,
+    selectedStateCode,
+    loadOverview,
+    selectState,
+    setActivePage,
+    setHighlightedShipmentId,
+    setInspected,
+    notify,
+    refreshWorkspace,
+  } = useLogiSliceStore();
+  const [logisticsStateCode, setLogisticsStateCode] = useState<string>(selectedStateCode || 'AS');
+  const [focusedStateCode, setFocusedStateCode] = useState<string | null>(null);
+
+  const handleTouchState = (code: string | null) => {
+    setFocusedStateCode(code);
+    if (code) setLogisticsStateCode(code);
+  };
+
+  useEffect(() => {
+    loadOverview();
+  }, [loadOverview]);
+
+  useEffect(() => {
+    if (selectedStateCode) setLogisticsStateCode(selectedStateCode);
+  }, [selectedStateCode]);
+
+  const handleLaunchAssamDemo = async () => {
+    try {
+      await api.simulateDisaster('AS', {
+        disaster_type: 'Flood',
+        intensity: 4.2,
+        duration_hours: 36,
+        scenario_name: 'Assam Upper Brahmaputra Flood Demonstration',
+        center_lat: 27.43,
+        center_lng: 94.68,
+        radius_km: 38,
+      });
+      await selectState('AS', 'state_ops');
+      await refreshWorkspace();
+      notify('Assam Flood Demonstration activated! Inspect affected slices & alternative routes.');
+    } catch (e: any) {
+      notify(e.message);
+    }
+  };
+
+  const handleLaunchUnifiedDemo = async () => {
+    try {
+      const res = await api.intelligence.runAssamUnifiedDemo();
+      await selectState('AS', 'supply_chain');
+      await refreshWorkspace();
+      notify(`Unified Assam Flood + Bangladesh Restriction Demo complete (${res.preparation_plan?.plan_code}).`);
+    } catch (e: any) {
+      notify(e.message);
+    }
+  };
+
+  const handleAdvanceOverviewShipments = async (code: string) => {
+    try {
+      const res = await api.advanceShipments(code);
+      await loadOverview();
+      notify(`Advanced simulated delivery movement for ${res.advanced_count} shipment(s) in ${code}.`);
+    } catch (e: any) {
+      notify(e.message);
+    }
+  };
+
+  const handleTrackOnMap = async (code: string, shipmentId: string) => {
+    await selectState(code, 'shipments');
+    setHighlightedShipmentId(shipmentId);
+    setInspected({ kind: 'shipment', id: shipmentId });
+  };
+
+  if (!overview) {
+    return (
+      <div className="p-6 text-sm text-slate-400">Loading North-East Regional Control Tower...</div>
+    );
+  }
+
+  const s = overview.summary;
+
+  return (
+    <div className="p-4 lg:p-6 space-y-6 overflow-y-auto h-full">
+      {/* Header Banner */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-[#111827] border border-[#263248] rounded-xl p-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-lg font-bold text-white">
+              North-East India Regional Logistics Control Tower
+            </h1>
+            <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[10px] font-semibold">
+              SIMULATED DEMO ENVIRONMENT
+            </span>
+          </div>
+          <p className="text-xs text-slate-400 mt-1">
+            Slice the Risk. Optimise the Route. Deliver Without Delay. — Click any state card to
+            launch its independent satellite GIS workspace.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={handleLaunchAssamDemo}
+            className="px-3.5 py-2 rounded-lg bg-gradient-to-r from-blue-600 to-violet-600 hover:from-blue-500 hover:to-violet-500 text-white text-xs font-semibold flex items-center gap-2 shadow"
+          >
+            <Play className="w-3.5 h-3.5" />
+            Run Assam Flood End-to-End Demo
+          </button>
+          <button
+            onClick={handleLaunchUnifiedDemo}
+            className="px-3.5 py-2 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-semibold flex items-center gap-2 shadow"
+          >
+            <Flame className="w-3.5 h-3.5" />
+            Unified Flood + Trade Demo
+          </button>
+          <button
+            onClick={() => setActivePage('live_map')}
+            className="px-3 py-2 rounded-lg bg-[#182235] hover:bg-[#1E2B42] border border-[#263248] text-slate-200 text-xs font-medium"
+          >
+            Open Live GIS Map
+          </button>
+          <button
+            onClick={() => setActivePage('blockade_sim')}
+            className="px-3 py-2 rounded-lg bg-red-600/20 hover:bg-red-600/30 border border-red-500/40 text-red-200 text-xs font-semibold"
+          >
+            Cross-Border Blockade Simulator (B&amp;W Map)
+          </button>
+        </div>
+      </div>
+
+      {/* 8 Summary Metrics (Calculated from application state) */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-3">
+        <MetricCard
+          label="Total Slices"
+          value={s.total_operational_slices}
+          icon={<Grid className="w-4 h-4 text-blue-400" />}
+        />
+        <MetricCard
+          label="Affected Slices"
+          value={s.affected_slices}
+          accent={s.affected_slices > 0 ? 'red' : 'green'}
+          icon={<Layers className="w-4 h-4 text-orange-400" />}
+        />
+        <MetricCard
+          label="Available Depots"
+          value={s.available_depots}
+          icon={<Warehouse className="w-4 h-4 text-emerald-400" />}
+        />
+        <MetricCard
+          label="Open Routes"
+          value={s.active_delivery_routes}
+          icon={<CheckCircle2 className="w-4 h-4 text-emerald-400" />}
+        />
+        <MetricCard
+          label="Blocked Segments"
+          value={s.blocked_transport_segments}
+          accent={s.blocked_transport_segments > 0 ? 'red' : 'slate'}
+          icon={<AlertTriangle className="w-4 h-4 text-red-400" />}
+        />
+        <MetricCard
+          label="Pending Shipments"
+          value={s.pending_shipments}
+          icon={<Truck className="w-4 h-4 text-cyan-400" />}
+        />
+        <MetricCard
+          label="Critical Demand"
+          value={`${s.critical_supply_demand}`}
+          icon={<Package className="w-4 h-4 text-violet-400" />}
+        />
+        <MetricCard
+          label="Overall Fulfilment"
+          value={`${s.overall_fulfilment_pct}%`}
+          accent={s.overall_fulfilment_pct < 85 ? 'orange' : 'green'}
+          icon={<ShieldAlert className="w-4 h-4 text-blue-400" />}
+        />
+      </div>
+
+      {/* Parallel Split View: Critical / Regular / Bulk + 8 States Matrix (Left) || Live Big Zoomable GIS Map (Right) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        <div className="xl:col-span-6 space-y-4">
+          {/* Dynamic Supply Classification Overview: CRITICAL (Red) · REGULAR (Blue) · BULK (Green) */}
+          {overview.supply_channels && (() => {
+            const focusedCard = focusedStateCode
+              ? overview.state_cards.find((c: any) => c.code === focusedStateCode) || null
+              : null;
+            const activeSupplyMap = focusedCard ? focusedCard.supply_channels : overview.supply_channels;
+            return (
+              <div className="bg-[#111827] border border-[#263248] rounded-xl p-3.5 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
+                      <Package className="w-4 h-4 text-sky-400" />
+                      {focusedCard
+                        ? `${focusedCard.name} (${focusedCard.code}) — Critical · Regular · Bulk`
+                        : 'All 8 States — Critical · Regular · Bulk'}
+                    </h2>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Touch any state row to zoom in on the parallel map &amp; inspect separate Critical / Regular / Bulk supplies.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {focusedCard && (
+                      <button
+                        onClick={() => handleTouchState(null)}
+                        className="px-2 py-1 rounded-lg bg-[#182235] hover:bg-[#1E2B42] border border-[#263248] text-[10px] text-slate-200 font-semibold flex items-center gap-1"
+                      >
+                        <RotateCcw className="w-3 h-3" /> All 8
+                      </button>
+                    )}
+                    <button
+                      onClick={() =>
+                        focusedCard
+                          ? selectState(focusedCard.code, 'supply_chain')
+                          : setActivePage('supply_chain')
+                      }
+                      className="text-[11px] text-sky-400 hover:underline flex items-center gap-1 font-semibold"
+                    >
+                      Matrix <ArrowRight className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Quick State Focus Switcher Pills */}
+                <div className="flex flex-wrap gap-1">
+                  <button
+                    onClick={() => handleTouchState(null)}
+                    className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border transition-colors ${
+                      !focusedStateCode
+                        ? 'bg-sky-600 border-sky-400 text-white'
+                        : 'bg-[#182235] border-[#263248] text-slate-300 hover:bg-[#1E2B42]'
+                    }`}
+                  >
+                    All 8
+                  </button>
+                  {overview.state_cards.map((st: any) => {
+                    const isSel = focusedStateCode === st.code;
+                    return (
+                      <button
+                        key={`focus-pill-${st.code}`}
+                        onClick={() => handleTouchState(st.code)}
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border flex items-center gap-1 transition-colors ${
+                          isSel
+                            ? 'bg-blue-600 border-blue-400 text-white shadow'
+                            : 'bg-[#182235] border-[#263248] text-slate-300 hover:bg-[#1E2B42]'
+                        }`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            st.active_disaster_count > 0 ? 'bg-red-400' : 'bg-emerald-400'
+                          }`}
+                        />
+                        <span>{st.code}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {[
+                    {
+                      key: 'CRITICAL',
+                      title: 'CRITICAL',
+                      subtitle: 'Meds, first-aid, rescue',
+                      border: 'border-red-500/40',
+                      bg: 'bg-red-950/20',
+                      badge: 'bg-red-500/20 text-red-300 border-red-500/40',
+                      bar: 'bg-red-500',
+                      accentText: 'text-red-300',
+                      dot: 'bg-red-500',
+                      items: [
+                        { icon: '💊', name: 'Meds' },
+                        { icon: '🩹', name: 'First-Aid' },
+                        { icon: '🦺', name: 'Rescue' },
+                      ],
+                    },
+                    {
+                      key: 'REGULAR',
+                      title: 'REGULAR',
+                      subtitle: 'Food, water, hygiene',
+                      border: 'border-sky-500/40',
+                      bg: 'bg-sky-950/20',
+                      badge: 'bg-sky-500/20 text-sky-300 border-sky-500/40',
+                      bar: 'bg-sky-500',
+                      accentText: 'text-sky-300',
+                      dot: 'bg-sky-400',
+                      items: [
+                        { icon: '🍞', name: 'Rations' },
+                        { icon: '💧', name: 'Water' },
+                        { icon: '🧼', name: 'Hygiene' },
+                      ],
+                    },
+                    {
+                      key: 'BULK',
+                      title: 'BULK',
+                      subtitle: 'Fuel, coal, cement',
+                      border: 'border-emerald-500/40',
+                      bg: 'bg-emerald-950/20',
+                      badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+                      bar: 'bg-emerald-500',
+                      accentText: 'text-emerald-300',
+                      dot: 'bg-emerald-400',
+                      items: [
+                        { icon: '⛽', name: 'Fuel' },
+                        { icon: '🪨', name: 'Coal' },
+                        { icon: '🧱', name: 'Cement' },
+                      ],
+                    },
+                  ].map((cfg) => {
+                    const ch = activeSupplyMap?.[cfg.key] || {
+                      required: 0,
+                      available: 0,
+                      allocated: 0,
+                      shortage: 0,
+                      share_pct: 0,
+                      fulfilment_pct: 100,
+                      pending_shipments: 0,
+                    };
+                    return (
+                      <div
+                        key={cfg.key}
+                        className={`rounded-xl border ${cfg.border} ${cfg.bg} p-2.5 flex flex-col justify-between space-y-2`}
+                      >
+                        <div>
+                          <div className="flex items-start justify-between gap-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className={`w-2 h-2 rounded-full ${cfg.dot}`} />
+                              <div>
+                                <div className="text-[11px] font-bold text-white">{cfg.title}</div>
+                                <div className="text-[9px] text-slate-400">{cfg.subtitle}</div>
+                              </div>
+                            </div>
+                            <span className={`px-1.5 py-0.5 rounded-full border text-[10px] font-bold ${cfg.badge}`}>
+                              {ch.share_pct}%
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-1.5 mt-2 text-[10px]">
+                            <div className="bg-[#0E1629]/80 rounded p-1.5 border border-white/5">
+                              <div className="text-[9px] text-slate-400">Req / Avail</div>
+                              <div className="font-bold text-white truncate">
+                                {Number(ch.required).toLocaleString()} / {Number(ch.available).toLocaleString()}
+                              </div>
+                            </div>
+                            <div className="bg-[#0E1629]/80 rounded p-1.5 border border-white/5">
+                              <div className="text-[9px] text-slate-400">Alloc / Gap</div>
+                              <div className={`font-bold ${cfg.accentText} truncate`}>
+                                {Number(ch.allocated).toLocaleString()}{' '}
+                                <span className={ch.shortage > 0 ? 'text-red-400' : 'text-emerald-400'}>
+                                  (-{Number(ch.shortage).toLocaleString()})
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="mt-2 space-y-1">
+                            <div className="flex justify-between text-[9px] text-slate-300">
+                              <span>Fulfil: <b>{ch.fulfilment_pct}%</b></span>
+                              <span>Ship: <b>{ch.pending_shipments}</b></span>
+                            </div>
+                            <div className="w-full h-1 rounded-full bg-slate-800 overflow-hidden">
+                              <div
+                                className={`h-full ${cfg.bar}`}
+                                style={{ width: `${Math.min(100, Math.max(4, ch.fulfilment_pct))}%` }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1 pt-1 border-t border-white/10">
+                          {cfg.items.map((it) => (
+                            <span
+                              key={it.name}
+                              className="px-1.5 py-0.5 rounded bg-[#0E1629]/90 border border-white/10 text-[9px] text-slate-200 inline-flex items-center gap-0.5"
+                            >
+                              <span>{it.icon}</span>
+                              <span>{it.name}</span>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Separate State-by-State Critical / Regular / Bulk Comparison Matrix (All 8 States) */}
+                <div className="overflow-x-auto border border-[#263248] rounded-xl bg-[#0E1629]">
+                  <table className="w-full text-left text-[11px] border-collapse">
+                    <thead>
+                      <tr className="border-b border-[#263248] text-slate-400 bg-[#111827]">
+                        <th className="py-1.5 px-2.5">State</th>
+                        <th className="py-1.5 px-2 text-red-300">CRITICAL</th>
+                        <th className="py-1.5 px-2 text-sky-300">REGULAR</th>
+                        <th className="py-1.5 px-2 text-emerald-300">BULK</th>
+                        <th className="py-1.5 px-2.5 text-right">Zoom &amp; Go</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {overview.state_cards.map((st: any) => {
+                        const sc = st.supply_channels || {};
+                        const isFocused = focusedStateCode === st.code;
+                        return (
+                          <tr
+                            key={`matrix-${st.code}`}
+                            onClick={() => handleTouchState(st.code)}
+                            className={`border-b border-[#1E293B] cursor-pointer transition-colors ${
+                              isFocused ? 'bg-blue-950/60' : 'hover:bg-[#182235]'
+                            }`}
+                          >
+                            <td className="py-1.5 px-2.5 font-bold text-white">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                    st.active_disaster_count > 0 ? 'bg-red-400' : 'bg-emerald-400'
+                                  }`}
+                                />
+                                <span className="truncate">{st.name}</span>
+                              </div>
+                            </td>
+                            <td className="py-1.5 px-2 text-red-200 whitespace-nowrap">
+                              <b>{sc.CRITICAL?.share_pct ?? 0}%</b>
+                            </td>
+                            <td className="py-1.5 px-2 text-sky-200 whitespace-nowrap">
+                              <b>{sc.REGULAR?.share_pct ?? 0}%</b>
+                            </td>
+                            <td className="py-1.5 px-2 text-emerald-200 whitespace-nowrap">
+                              <b>{sc.BULK?.share_pct ?? 0}%</b>
+                            </td>
+                            <td className="py-1.5 px-2.5 text-right whitespace-nowrap space-x-1" onClick={(e) => e.stopPropagation()}>
+                              <button
+                                onClick={() => handleTouchState(st.code)}
+                                className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${
+                                  isFocused
+                                    ? 'bg-blue-600 border-blue-400 text-white'
+                                    : 'bg-[#182235] border-[#263248] text-sky-300 hover:bg-[#1E2B42]'
+                                }`}
+                              >
+                                {isFocused ? 'Zoomed' : 'Zoom'}
+                              </button>
+                              <button
+                                onClick={() => selectState(st.code, 'state_ops')}
+                                className="px-2 py-0.5 rounded bg-violet-600/25 hover:bg-violet-600/45 border border-violet-500/40 text-violet-200 text-[10px] font-semibold"
+                              >
+                                Open →
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })()}
+        </div>
+
+        {/* Right Parallel Column: Big Interactive Digital Twin GIS Map */}
+        <div className="xl:col-span-6 xl:sticky xl:top-3">
+          {(() => {
+            const focusedStateObj = focusedStateCode
+              ? overview.state_cards.find((c: any) => c.code === focusedStateCode) || null
+              : null;
+            return (
+              <div className="bg-[#111827] border border-[#263248] rounded-xl overflow-hidden flex flex-col">
+                <div className="px-4 py-2.5 border-b border-[#263248] flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-white uppercase tracking-wider truncate">
+                      {focusedStateObj
+                        ? `Zoomed: ${focusedStateObj.name} (${focusedStateObj.code})`
+                        : 'NE India Digital Twin Map (8 States)'}
+                    </span>
+                    {focusedStateObj && (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                          focusedStateObj.operational_status === 'Critical'
+                            ? 'bg-red-500/20 text-red-300 border border-red-500/40'
+                            : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                        }`}
+                      >
+                        {focusedStateObj.operational_status}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {focusedStateObj ? (
+                      <>
+                        <button
+                          onClick={() => selectState(focusedStateObj.code, 'state_ops')}
+                          className="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-500 text-[11px] text-white font-semibold flex items-center gap-1"
+                        >
+                          Workspace <ArrowRight className="w-3 h-3" />
+                        </button>
+                        <button
+                          onClick={() => handleTouchState(null)}
+                          className="px-2.5 py-1 rounded bg-sky-600/25 hover:bg-sky-600/45 border border-sky-400/40 text-[11px] text-sky-200 font-semibold"
+                        >
+                          Reset Zoom
+                        </button>
+                      </>
+                    ) : (
+                      <span className="text-[11px] text-slate-400">Touch state to zoom</span>
+                    )}
+                  </div>
+                </div>
+                <div className="relative w-full h-[520px] lg:h-[600px]">
+                  {/* Floating Dark Glass Info Badge when a State is Zoomed In */}
+                  {focusedStateObj && (
+                    <div className="absolute top-3 left-3 z-[450] bg-[#0B1120]/90 backdrop-blur-md border border-sky-400/40 rounded-xl p-2.5 text-xs shadow-2xl space-y-1.5 max-w-[235px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-white">{focusedStateObj.name}</span>
+                        <span className="text-[10px] text-sky-300 font-semibold">{focusedStateObj.fulfilment_pct}% Fulfilled</span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1 text-center text-[10px]">
+                        <div className="rounded px-1 py-0.5 bg-red-500/15 border border-red-500/40 text-red-200">
+                          <div className="font-bold text-red-300">CRIT</div>
+                          <div className="font-bold">{focusedStateObj.supply_channels?.CRITICAL?.share_pct ?? 0}%</div>
+                        </div>
+                        <div className="rounded px-1 py-0.5 bg-sky-500/15 border border-sky-500/40 text-sky-200">
+                          <div className="font-bold text-sky-300">REG</div>
+                          <div className="font-bold">{focusedStateObj.supply_channels?.REGULAR?.share_pct ?? 0}%</div>
+                        </div>
+                        <div className="rounded px-1 py-0.5 bg-emerald-500/15 border border-emerald-500/40 text-emerald-200">
+                          <div className="font-bold text-emerald-300">BULK</div>
+                          <div className="font-bold">{focusedStateObj.supply_channels?.BULK?.share_pct ?? 0}%</div>
+                        </div>
+                      </div>
+                      <div className="text-[10px] text-slate-300 flex justify-between">
+                        <span>Slices: <b>{focusedStateObj.affected_slices}/{focusedStateObj.total_slices}</b></span>
+                        <span>Shipments: <b>{focusedStateObj.active_shipments}</b></span>
+                      </div>
+                    </div>
+                  )}
+
+                  <MapContainer
+                    center={[25.75, 92.8]}
+                    zoom={6}
+                    zoomControl={true}
+                    className="w-full h-full"
+                  >
+                  <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}" />
+                  <OverviewMapZoomController focusedState={focusedStateObj} />
+                  {(() => {
+                    const STATE_GLOW_PALETTE: Record<string, { glow: string; core: string }> = {
+                      AS: { glow: '#0EA5E9', core: '#7DD3FC' }, // Electric Cyan
+                      AR: { glow: '#10B981', core: '#6EE7B7' }, // Luminous Emerald
+                      SK: { glow: '#A855F7', core: '#D8B4FE' }, // Violet
+                      ML: { glow: '#F59E0B', core: '#FDE68A' }, // Warm Amber
+                      NL: { glow: '#EC4899', core: '#F9A8D4' }, // Magenta Rose
+                      MN: { glow: '#06B6D4', core: '#A5F3FC' }, // Teal Aqua
+                      MZ: { glow: '#84CC16', core: '#BEF264' }, // Lime Mint
+                      TR: { glow: '#F97316', core: '#FDBA74' }, // Bright Coral
+                    };
+                    return overview.state_cards.map((st: any) => {
+                      const coords = st.boundary_geojson?.coordinates?.[0] || [];
+                      const isFocused = focusedStateCode === st.code;
+                      const pal = STATE_GLOW_PALETTE[st.code] || { glow: '#38BDF8', core: '#BAE6FD' };
+                      const glowCol = isFocused ? '#38BDF8' : pal.glow;
+                      const coreCol = isFocused ? '#E0F2FE' : pal.core;
+                      return (
+                        <React.Fragment key={st.code}>
+                          {/* Layer 1: Wide Luminous Outer State Glow */}
+                          <Polygon
+                            positions={coords.map((c: number[]) => [c[1], c[0]])}
+                            pathOptions={{
+                              color: glowCol,
+                              weight: isFocused ? 13 : focusedStateObj ? 5 : 8.5,
+                              opacity: isFocused ? 0.42 : focusedStateObj ? 0.14 : 0.34,
+                              fillOpacity: 0,
+                              interactive: false,
+                            }}
+                          />
+                          {/* Layer 2: Thick Dark Contrast Casing (Clickable Target) */}
+                          <Polygon
+                            positions={coords.map((c: number[]) => [c[1], c[0]])}
+                            pathOptions={{
+                              color: '#020617',
+                              weight: isFocused ? 6.5 : 3.8,
+                              opacity: isFocused ? 0.94 : focusedStateObj ? 0.45 : 0.88,
+                              fillColor: glowCol,
+                              fillOpacity: isFocused ? 0.10 : focusedStateObj ? 0.02 : 0.12,
+                            }}
+                            eventHandlers={{
+                              click: () => handleTouchState(st.code),
+                            }}
+                          >
+                            <Tooltip sticky>
+                              {st.name} · Crit {st.supply_channels?.CRITICAL?.share_pct ?? 0}% · Reg {st.supply_channels?.REGULAR?.share_pct ?? 0}% · Bulk {st.supply_channels?.BULK?.share_pct ?? 0}%
+                            </Tooltip>
+                          </Polygon>
+                          {/* Layer 3: Bright Glowing Core Rim */}
+                          <Polygon
+                            positions={coords.map((c: number[]) => [c[1], c[0]])}
+                            pathOptions={{
+                              color: coreCol,
+                              weight: isFocused ? 2.6 : 1.7,
+                              opacity: isFocused ? 1.0 : focusedStateObj ? 0.40 : 0.95,
+                              fillOpacity: 0,
+                              interactive: false,
+                            }}
+                          />
+                        </React.Fragment>
+                      );
+                    });
+                  })()}
+
+                  {/* DEFAULT MODE (No state touched): ONLY Clean Single Glowy Blue Digital Twin Spine */}
+                  {!focusedStateObj &&
+                    DIGITAL_TWIN_SPINE.map((sp) => (
+                      <React.Fragment key={sp.id}>
+                        <Polyline
+                          positions={sp.coords}
+                          pathOptions={{ color: '#1D4ED8', weight: 10, opacity: 0.24 }}
+                        />
+                        <Polyline
+                          positions={sp.coords}
+                          pathOptions={{ color: '#0EA5E9', weight: 5.2, opacity: 0.48 }}
+                        />
+                        <Polyline
+                          positions={sp.coords}
+                          pathOptions={{ color: '#7DD3FC', weight: 2.2, opacity: 0.98 }}
+                        >
+                          <Tooltip sticky>{sp.name}</Tooltip>
+                        </Polyline>
+                      </React.Fragment>
+                    ))}
+
+                  {!focusedStateObj &&
+                    DIGITAL_TWIN_HUBS.filter(
+                      (h) => h.role === 'key_hub' && ['AS', 'AR', 'SK', 'ML', 'NL', 'MN', 'MZ', 'TR'].includes(h.region)
+                    ).map((hub) => (
+                      <Marker
+                        key={`spine-hub-${hub.name}`}
+                        position={[hub.lat, hub.lng]}
+                        icon={L.divIcon({
+                          className: 'dt-spine-hub',
+                          html: `<div style="display:flex;align-items:center;gap:4px;pointer-events:none;white-space:nowrap;">
+                                   <span style="width:9px;height:9px;border-radius:9999px;background:#38BDF8;border:2px solid #FFFFFF;box-shadow:0 0 10px #38BDF8;"></span>
+                                   <span style="background:rgba(11,17,32,0.86);border:1px solid rgba(56,189,248,0.45);color:#E0F2FE;font-size:9px;font-weight:700;padding:1px 5px;border-radius:4px;">${hub.name.replace(' (Hub)', '')}</span>
+                                 </div>`,
+                          iconSize: [96, 18],
+                          iconAnchor: [4, 9],
+                        })}
+                        eventHandlers={{
+                          click: () => handleTouchState(hub.region),
+                        }}
+                      />
+                    ))}
+
+                  {/* ZOOMED-IN STATE MODE: Reveal ALL Real Roads, Railways, Rivers, Hazard & Hubs ONLY for that Touched State */}
+                  {focusedStateObj && (
+                    <>
+                      {/* Realistic Disaster Shader Overlay (Flood / Landslide / Earthquake) inside zoomed state */}
+                      <HazardCanvasOverlay
+                        scenarios={focusedStateObj.active_scenarios || []}
+                        visible={true}
+                        animProgress={1}
+                      />
+
+                      {/* 1. Rivers & Waterways inside touched state */}
+                      {DIGITAL_TWIN_RIVERS.filter((rv) => rv.region === focusedStateObj.code).map((rv) => (
+                        <Polyline
+                          key={rv.id}
+                          positions={rv.coords}
+                          pathOptions={{ color: '#0284C7', weight: 3.5, opacity: 0.55 }}
+                        >
+                          <Tooltip sticky>{rv.name}</Tooltip>
+                        </Polyline>
+                      ))}
+
+                      {/* 2. Real Curved OpenStreetMap State Roadways in Glowy Blue (turns ORANGE near disaster -> Use Alternate Way) */}
+                      {(() => {
+                        const activePolys = (focusedStateObj.active_scenarios || [])
+                          .filter((sc: any) => sc.polygon_geojson?.coordinates?.[0])
+                          .map((sc: any) => turf.polygon(sc.polygon_geojson.coordinates));
+                        return DIGITAL_TWIN_ROADS.filter((rd) => rd.region === focusedStateObj.code).map((rd) => {
+                          const lineGeo = turf.lineString(rd.coords.map((c) => [c[1], c[0]]));
+                          const hitsDisaster = activePolys.some((poly: any) => {
+                            try {
+                              if (turf.booleanIntersects(lineGeo, poly)) return true;
+                              const bPoly = turf.buffer(poly, 8, { units: 'kilometers' });
+                              return bPoly && bPoly.type === 'Feature' ? turf.booleanIntersects(lineGeo, bPoly) : false;
+                            } catch {
+                              return false;
+                            }
+                          });
+                          const wOuter = rd.tier === 'nh' ? 9.5 : rd.tier === 'sh' ? 7 : 5.2;
+                          const wMid = rd.tier === 'nh' ? 5.2 : rd.tier === 'sh' ? 3.8 : 2.8;
+                          const wCore = rd.tier === 'nh' ? 2.2 : rd.tier === 'sh' ? 1.6 : 1.25;
+                          return (
+                            <React.Fragment key={`zoom-${rd.id}`}>
+                              <Polyline
+                                positions={rd.coords}
+                                pathOptions={{
+                                  color: hitsDisaster ? '#EA580C' : '#1D4ED8',
+                                  weight: hitsDisaster ? wOuter + 1.5 : wOuter,
+                                  opacity: hitsDisaster ? 0.34 : 0.22,
+                                }}
+                              />
+                              <Polyline
+                                positions={rd.coords}
+                                pathOptions={{
+                                  color: hitsDisaster ? '#F97316' : '#0EA5E9',
+                                  weight: hitsDisaster ? wMid + 0.8 : wMid,
+                                  opacity: hitsDisaster ? 0.65 : 0.48,
+                                }}
+                              />
+                              <Polyline
+                                positions={rd.coords}
+                                pathOptions={{
+                                  color: hitsDisaster ? '#FED7AA' : '#7DD3FC',
+                                  weight: wCore,
+                                  dashArray: hitsDisaster ? '8 5' : undefined,
+                                  opacity: 0.98,
+                                }}
+                              >
+                                <Tooltip sticky>
+                                  {rd.name} ·{' '}
+                                  <b style={{ color: hitsDisaster ? '#FB923C' : '#38BDF8' }}>
+                                    {hitsDisaster
+                                      ? 'Unavailable (Disaster Zone) — Use Alternate Blue Way'
+                                      : 'Open Glowy Blue Highway'}
+                                  </b>
+                                </Tooltip>
+                              </Polyline>
+                            </React.Fragment>
+                          );
+                        });
+                      })()}
+
+                      {/* 3. Glowy Digital Twin Railway Network inside touched state */}
+                      {DIGITAL_TWIN_RAILWAYS.filter((rw) => rw.region === focusedStateObj.code).map((rw) => (
+                        <React.Fragment key={rw.id}>
+                          <Polyline
+                            positions={rw.coords}
+                            pathOptions={{ color: '#0284C7', weight: 6.5, opacity: 0.28 }}
+                          />
+                          <Polyline
+                            positions={rw.coords}
+                            pathOptions={{ color: '#0F172A', weight: 3.8, opacity: 0.9 }}
+                          />
+                          <Polyline
+                            positions={rw.coords}
+                            pathOptions={{ color: '#BAE6FD', weight: 2.0, dashArray: '5 6', opacity: 0.96 }}
+                          >
+                            <Tooltip sticky>Railway: {rw.name}</Tooltip>
+                          </Polyline>
+                        </React.Fragment>
+                      ))}
+
+                      {/* 4. Key Hubs & Distribution Centres inside touched state */}
+                      {DIGITAL_TWIN_HUBS.filter((h) => h.region === focusedStateObj.code).map((hub) => {
+                        const dotColor =
+                          hub.role === 'key_hub' ? '#38BDF8' : hub.role === 'dist_centre' ? '#F59E0B' : '#22C55E';
+                        return (
+                          <Marker
+                            key={`zhub-${hub.name}`}
+                            position={[hub.lat, hub.lng]}
+                            icon={L.divIcon({
+                              className: 'dt-zoom-hub',
+                              html: `<div style="display:flex;align-items:center;gap:4px;pointer-events:none;white-space:nowrap;">
+                                       <span style="width:10px;height:10px;border-radius:${hub.role === 'warehouse' ? '3px' : '9999px'};background:${dotColor};border:2px solid #FFFFFF;box-shadow:0 0 12px ${dotColor};"></span>
+                                       <span style="background:rgba(11,17,32,0.92);border:1px solid rgba(255,255,255,0.28);color:#FFFFFF;font-size:10px;font-weight:700;padding:1px 6px;border-radius:4px;">${hub.name}</span>
+                                     </div>`,
+                              iconSize: [120, 20],
+                              iconAnchor: [5, 10],
+                            })}
+                          />
+                        );
+                      })}
+
+                      {/* 5. State Warehouses / Depots */}
+                      {focusedStateObj.depots?.map((dp: any) =>
+                        dp.lat && dp.lng ? (
+                          <CircleMarker
+                            key={dp.depot_id}
+                            center={[dp.lat, dp.lng]}
+                            radius={5}
+                            pathOptions={{
+                              color: '#FFFFFF',
+                              weight: 1.5,
+                              fillColor: dp.operational_status === 'Operational' ? '#22C55E' : '#F97316',
+                              fillOpacity: 0.95,
+                            }}
+                          >
+                            <Tooltip>
+                              Depot / Warehouse: {dp.name} ({dp.operational_status}) · {dp.available_stock} u
+                            </Tooltip>
+                          </CircleMarker>
+                        ) : null
+                      )}
+                    </>
+                  )}
+                </MapContainer>
+              </div>
+                {focusedStateObj && (
+                  <div className="px-4 py-2 bg-[#0E1629] border-t border-[#263248] flex flex-wrap items-center gap-4 text-[11px] text-slate-300">
+                    <span className="inline-flex items-center gap-1.5"><span className="w-4 h-0.5 bg-[#38BDF8] inline-block" /> Open / Alternate Way</span>
+                    <span className="inline-flex items-center gap-1.5"><span className="w-4 h-0.5 bg-[#F97316] inline-block" /> Disaster-Blocked Road</span>
+                    <span className="inline-flex items-center gap-1.5"><span className="w-4 h-0.5 border-b-2 border-dashed border-white inline-block" /> Railways</span>
+                    <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-[#38BDF8] inline-block" /> Key Hub</span>
+                    <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-[#22C55E] inline-block" /> Warehouse</span>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+        </div>
+      </div>
+
+      {/* State-by-State Logistics Supply Chain & Live Delivery Tracker */}
+      {(() => {
+        const selectedCard =
+          overview.state_cards.find((c: any) => c.code === logisticsStateCode) ||
+          overview.state_cards[0];
+        if (!selectedCard) return null;
+        const scShipments: any[] = selectedCard.shipments || [];
+        const scDepots: any[] = selectedCard.depots || [];
+        const scChan = selectedCard.supply_channels || {};
+        const openSegs = Math.max(
+          0,
+          (selectedCard.total_segments || 0) - (selectedCard.blocked_or_risky_segments || 0)
+        );
+        return (
+          <div className="bg-[#111827] border border-[#263248] rounded-xl p-4 space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
+                  <Truck className="w-4 h-4 text-cyan-400" />
+                  State-by-State Logistics Supply Chain &amp; Delivery Location Tracker
+                </h2>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Select any state to inspect its separate supply chain: Warehouses → Critical / Regular / Bulk Goods → Corridors → Where every delivery is right now.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={() => handleAdvanceOverviewShipments(selectedCard.code)}
+                  className="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <FastForward className="w-3.5 h-3.5" />
+                  Step {selectedCard.code} Deliveries (+20%)
+                </button>
+                <button
+                  onClick={() => selectState(selectedCard.code, 'supply_chain')}
+                  className="px-3 py-1.5 rounded-lg bg-[#182235] hover:bg-[#1E2B42] border border-[#263248] text-sky-300 text-xs font-semibold flex items-center gap-1"
+                >
+                  Open {selectedCard.name} Supply Chain <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* 8 Separate State Selector Pills */}
+            <div className="flex flex-wrap gap-1.5">
+              {overview.state_cards.map((st: any) => {
+                const active = st.code === selectedCard.code;
+                const hasDis = st.active_disaster_count > 0;
+                return (
+                  <button
+                    key={`tab-${st.code}`}
+                    onClick={() => setLogisticsStateCode(st.code)}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border flex items-center gap-1.5 transition-colors ${
+                      active
+                        ? 'bg-blue-600 border-blue-400 text-white shadow'
+                        : 'bg-[#182235] border-[#263248] text-slate-300 hover:bg-[#1E2B42]'
+                    }`}
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        hasDis ? 'bg-red-400 animate-pulse' : 'bg-emerald-400'
+                      }`}
+                    />
+                    <span>{st.name}</span>
+                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-black/30 text-cyan-200">
+                      {st.active_shipments} active
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* 4-Stage Visual Logistics Chain Strip for Selected State */}
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 text-xs">
+              {/* Step 1: Source Warehouses / Depots */}
+              <div className="bg-[#182235] border border-[#263248] rounded-xl p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-emerald-300 uppercase text-[11px] flex items-center gap-1.5">
+                    <Warehouse className="w-3.5 h-3.5" /> 1. Depots ({scDepots.length})
+                  </span>
+                  <span className="text-[10px] text-slate-400">{selectedCard.code} Source</span>
+                </div>
+                <div className="space-y-1.5 max-h-32 overflow-y-auto pr-1">
+                  {scDepots.map((dp: any) => (
+                    <div key={dp.depot_id} className="flex items-center justify-between text-[11px] bg-[#0E1629] px-2 py-1 rounded border border-white/5">
+                      <div className="truncate pr-2">
+                        <div className="font-semibold text-white truncate">{dp.name}</div>
+                        <div className="text-[10px] text-slate-400">{dp.facility_type}</div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className={dp.operational_status === 'Operational' ? 'text-emerald-400 font-bold text-[10px]' : 'text-orange-300 font-bold text-[10px]'}>
+                          {dp.operational_status}
+                        </div>
+                        <div className="text-[10px] text-slate-300">{dp.available_stock.toLocaleString()} u</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Step 2: Disaster-Shifted Critical / Regular / Bulk Split */}
+              <div className="bg-[#182235] border border-[#263248] rounded-xl p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-violet-300 uppercase text-[11px] flex items-center gap-1.5">
+                    <Package className="w-3.5 h-3.5" /> 2. Goods Split ({selectedCard.code})
+                  </span>
+                  <span className={`text-[10px] font-bold ${selectedCard.active_disaster_count > 0 ? 'text-red-300' : 'text-emerald-300'}`}>
+                    {selectedCard.active_disaster_count > 0 ? 'Disaster Surge' : 'Baseline'}
+                  </span>
+                </div>
+                <div className="space-y-1.5 text-[11px]">
+                  {[
+                    { key: 'CRITICAL', label: 'Critical (Emergency)', cls: 'text-red-300 bg-red-500/10 border-red-500/30' },
+                    { key: 'REGULAR', label: 'Regular (Daily)', cls: 'text-sky-300 bg-sky-500/10 border-sky-500/30' },
+                    { key: 'BULK', label: 'Bulk (Heavy/Fuel)', cls: 'text-emerald-300 bg-emerald-500/10 border-emerald-500/30' },
+                  ].map((item) => {
+                    const c = scChan[item.key] || { share_pct: 0, allocated: 0, required: 0, shortage: 0 };
+                    return (
+                      <div key={item.key} className={`flex items-center justify-between px-2 py-1.5 rounded border ${item.cls}`}>
+                        <span className="font-semibold">{item.label}</span>
+                        <span>
+                          <b>{c.share_pct}%</b> ({c.allocated}/{c.required})
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Step 3: Route & Corridor Health */}
+              <div className="bg-[#182235] border border-[#263248] rounded-xl p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-sky-300 uppercase text-[11px] flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5" /> 3. Route Network
+                  </span>
+                  <span className="text-[10px] text-slate-400">Multi-Modal</span>
+                </div>
+                <div className="space-y-1.5 text-[11px]">
+                  <div className="flex justify-between"><span className="text-slate-400">Open Corridors:</span><b className="text-emerald-300">{openSegs} / {selectedCard.total_segments || 0}</b></div>
+                  <div className="flex justify-between"><span className="text-slate-400">Blocked / Risky:</span><b className={selectedCard.blocked_or_risky_segments > 0 ? 'text-red-400' : 'text-emerald-400'}>{selectedCard.blocked_or_risky_segments}</b></div>
+                  <div className="flex justify-between"><span className="text-slate-400">Affected Destinations:</span><b className="text-amber-300">{selectedCard.affected_destinations} / {selectedCard.destinations_count || 0}</b></div>
+                  <div className="flex justify-between"><span className="text-slate-400">Hazard Mode:</span><b className="text-white">{(selectedCard.active_disaster_types || []).join(', ') || 'Normal Ops'}</b></div>
+                </div>
+              </div>
+
+              {/* Step 4: Delivery Summary */}
+              <div className="bg-[#182235] border border-[#263248] rounded-xl p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-cyan-300 uppercase text-[11px] flex items-center gap-1.5">
+                    <Truck className="w-3.5 h-3.5" /> 4. Deliveries ({scShipments.length})
+                  </span>
+                  <span className="text-[10px] text-cyan-200 font-bold">{selectedCard.fulfilment_pct}% Fulfilled</span>
+                </div>
+                <div className="space-y-1.5 text-[11px]">
+                  <div className="flex justify-between"><span className="text-slate-400">In Transit / Dispatched:</span><b className="text-cyan-300">{scShipments.filter((x) => ['In transit', 'Dispatched'].includes(x.status)).length}</b></div>
+                  <div className="flex justify-between"><span className="text-slate-400">Rerouted / Delayed:</span><b className="text-amber-300">{scShipments.filter((x) => ['Rerouted', 'Delayed'].includes(x.status)).length}</b></div>
+                  <div className="flex justify-between"><span className="text-slate-400">Delivered:</span><b className="text-emerald-300">{scShipments.filter((x) => x.status === 'Delivered').length}</b></div>
+                  <button
+                    onClick={() => selectState(selectedCard.code, 'shipments')}
+                    className="w-full mt-1 py-1 rounded bg-cyan-600/20 hover:bg-cyan-600/35 border border-cyan-500/40 text-cyan-200 font-semibold text-[11px]"
+                  >
+                    Open Full 11-Stage Shipment Map →
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Live Deliveries & Where Every Delivery Is Table */}
+            <div className="overflow-x-auto border border-[#263248] rounded-xl bg-[#0E1629]">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-[#263248] text-slate-400 bg-[#111827]">
+                    <th className="py-2 px-3">Shipment</th>
+                    <th className="py-2 px-3">Goods &amp; Channel</th>
+                    <th className="py-2 px-3">Origin Depot → Destination Post</th>
+                    <th className="py-2 px-3">Mode / Vehicle</th>
+                    <th className="py-2 px-3">Where Is Delivery Right Now?</th>
+                    <th className="py-2 px-3">Progress &amp; ETA</th>
+                    <th className="py-2 px-3 text-right">Map Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {scShipments.map((sp: any) => {
+                    const chCls =
+                      sp.supply_channel === 'CRITICAL'
+                        ? 'bg-red-500/20 text-red-300 border-red-500/40'
+                        : sp.supply_channel === 'REGULAR'
+                        ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
+                        : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40';
+                    const stCls =
+                      sp.status === 'Delivered'
+                        ? 'text-emerald-300'
+                        : sp.status === 'Delayed' || sp.status === 'Rerouted'
+                        ? 'text-amber-300'
+                        : 'text-cyan-300';
+                    return (
+                      <tr key={sp.shipment_id} className="border-b border-[#1E293B] hover:bg-[#182235]">
+                        <td className="py-2 px-3 font-mono font-bold text-cyan-300">{sp.shipment_id}</td>
+                        <td className="py-2 px-3">
+                          <div className="flex items-center gap-1.5">
+                            <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${chCls}`}>
+                              {sp.supply_channel}
+                            </span>
+                            <span className="text-white font-medium">
+                              {sp.goods_category} ({sp.quantity})
+                            </span>
+                          </div>
+                        </td>
+                        <td className="py-2 px-3 text-slate-200">
+                          <span className="text-emerald-300">{sp.origin_name}</span>
+                          <span className="mx-1.5 text-slate-500">→</span>
+                          <span className="text-white font-semibold">{sp.destination_name}</span>
+                        </td>
+                        <td className="py-2 px-3 text-slate-300">
+                          {sp.transport_mode} · <span className="text-slate-400">{sp.vehicle_assignment}</span>
+                        </td>
+                        <td className="py-2 px-3">
+                          <div className={`font-semibold ${stCls}`}>
+                            {sp.status} — {sp.current_stage_label}
+                          </div>
+                          {sp.delay_reason ? (
+                            <div className="text-[10px] text-amber-300/90">{sp.delay_reason}</div>
+                          ) : null}
+                        </td>
+                        <td className="py-2 px-3">
+                          <div className="flex items-center gap-2">
+                            <div className="w-16 h-1.5 bg-[#182235] rounded-full overflow-hidden">
+                              <div
+                                className={`h-full ${sp.status === 'Delivered' ? 'bg-emerald-400' : 'bg-cyan-400'}`}
+                                style={{ width: `${Math.min(100, sp.simulated_progress_pct || 0)}%` }}
+                              />
+                            </div>
+                            <span className="text-[11px] text-slate-200 font-semibold">
+                              {Math.round(sp.simulated_progress_pct || 0)}% · {sp.estimated_delivery_hours}h
+                            </span>
+                          </div>
+                        </td>
+                        <td className="py-2 px-3 text-right">
+                          <button
+                            onClick={() => handleTrackOnMap(selectedCard.code, sp.shipment_id)}
+                            className="px-2 py-1 rounded bg-blue-600/25 hover:bg-blue-600/45 border border-blue-500/40 text-blue-200 text-[11px] font-semibold"
+                          >
+                            Track on Map
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Bottom Operational Panels */}
+      {/* Compact 5-Country Cross-Border Trade Monitor Bar */}
+      <div className="bg-[#111827] border border-[#263248] rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <span className="font-bold text-slate-300 uppercase tracking-wider text-[11px]">
+          5-Country Cross-Border Trade Monitor:
+        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {[
+            { name: 'Bangladesh', icons: '🪨 🧱 🐟 🍍 🌶️', note: 'Coal, Cement, Fish, Fruits' },
+            { name: 'Myanmar', icons: '🥜 🪵 🌶️ 🌾', note: 'Areca Nut, Timber, Pulses' },
+            { name: 'Bhutan', icons: '⚡ 🪨 🪵 🌾', note: 'Hydropower, Minerals' },
+            { name: 'China (Tibet)', icons: '🧶 🌾', note: 'Limited Wool / Crafts' },
+            { name: 'Nepal', icons: '🌾 🧶', note: 'Sikkim Highland Goods' },
+          ].map((ct) => (
+            <button
+              key={ct.name}
+              onClick={() => setActivePage('intl_map')}
+              className="px-2.5 py-1.5 rounded-lg bg-[#182235] hover:bg-[#1E2B42] border border-[#263248] text-left flex items-center gap-2"
+            >
+              <span>{ct.icons}</span>
+              <span className="font-semibold text-white">{ct.name}</span>
+              <span className="text-[10px] text-slate-400 hidden sm:inline">· {ct.note}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        {/* Recent Alerts & Risk Summary */}
+        <div className="bg-[#111827] border border-[#263248] rounded-xl p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
+              <Flame className="w-4 h-4 text-orange-400" />
+              Recent Simulated Alerts
+            </h2>
+            <span className="text-[10px] text-slate-400">{overview.recent_alerts.length} active</span>
+          </div>
+          {overview.recent_alerts.length === 0 ? (
+            <div className="text-xs text-slate-400 py-6 text-center border border-dashed border-[#263248] rounded-lg">
+              All corridors open in baseline state. Run any state simulation to inspect alerts.
+            </div>
+          ) : (
+            <div className="space-y-2 max-h-56 overflow-y-auto">
+              {overview.recent_alerts.map((al: any, i: number) => (
+                <div key={i} className="p-2.5 rounded-lg bg-[#182235] border border-[#263248] text-xs">
+                  <div className="font-semibold text-red-300">{al.title}</div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">{al.detail}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Top Affected Destinations & Supply-Chain Status */}
+        <div className="bg-[#111827] border border-[#263248] rounded-xl p-4 space-y-3">
+          <h2 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
+            <MapPin className="w-4 h-4 text-blue-400" />
+            Priority Remote Destinations
+          </h2>
+          <div className="space-y-2 max-h-56 overflow-y-auto">
+            {overview.top_affected_destinations.map((d: any) => (
+              <div
+                key={d.destination_id}
+                className="p-2.5 rounded-lg bg-[#182235] border border-[#263248] flex items-center justify-between text-xs"
+              >
+                <div>
+                  <div className="font-semibold text-slate-100">{d.name}</div>
+                  <div className="text-[11px] text-slate-400">
+                    Pop. {d.population_served.toLocaleString()} · {d.connectivity_status}
+                  </div>
+                </div>
+                <span
+                  className={`text-xs font-bold ${
+                    d.fulfilment_pct < 70
+                      ? 'text-red-400'
+                      : d.fulfilment_pct < 95
+                      ? 'text-amber-300'
+                      : 'text-emerald-400'
+                  }`}
+                >
+                  {d.fulfilment_pct}%
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* AI Recommendations & Activity Timeline */}
+        <div className="bg-[#111827] border border-[#263248] rounded-xl p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
+              <BrainCircuit className="w-4 h-4 text-violet-400" />
+              AI Decision Recommendations
+            </h2>
+            <button
+              onClick={() => setActivePage('ai_centre')}
+              className="text-[11px] text-violet-400 hover:underline"
+            >
+              Open Centre
+            </button>
+          </div>
+          <div className="space-y-2 max-h-56 overflow-y-auto">
+            {overview.ai_recommendations.slice(0, 4).map((r: any) => (
+              <div key={r.rec_code} className="p-2.5 rounded-lg bg-[#182235] border border-[#263248] text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-100 truncate">{r.title}</span>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300 shrink-0">
+                    {Math.round(r.data_confidence * 100)}% conf
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-400 mt-1 line-clamp-2">{r.recommendation}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const MetricCard: React.FC<{
+  label: string;
+  value: string | number;
+  icon: React.ReactNode;
+  accent?: string;
+}> = ({ label, value, icon }) => (
+  <div className="bg-[#111827] border border-[#263248] rounded-xl p-3 flex flex-col justify-between">
+    <div className="flex items-center justify-between text-[11px] text-slate-400">
+      <span className="truncate">{label}</span>
+      {icon}
+    </div>
+    <div className="text-lg font-bold text-white mt-1.5">{value}</div>
+  </div>
+);

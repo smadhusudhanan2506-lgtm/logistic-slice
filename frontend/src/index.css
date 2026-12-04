@@ -1,0 +1,141 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    font-size: 17px;
+  }
+  body {
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: #0b1120;
+    color: #f1f5f9;
+    line-height: 1.45;
+  }
+}
+
+/* Custom Leaflet Dark Control Room Styling */
+.leaflet-container {
+  background: #090e1a !important;
+  font-family: inherit;
+}
+
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+  background: #111827 !important;
+  color: #f1f5f9 !important;
+  border: 1px solid #263248;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+}
+
+.leaflet-control-scale-line {
+  background: rgba(11, 17, 32, 0.85) !important;
+  border-color: #475569 !important;
+  color: #cbd5e1 !important;
+  font-size: 11px !important;
+}
+
+/* Simulated Supply Movement Animated Flow */
+@keyframes supplyFlowDash {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+
+.supply-movement-flow {
+  animation: supplyFlowDash 1.1s linear infinite;
+}
+
+@keyframes landslideFlowDash {
+  to {
+    stroke-dashoffset: -36;
+  }
+}
+
+.landslide-flow-arrow {
+  animation: landslideFlowDash 1.3s linear infinite;
+}
+
+@keyframes seismicWaveRing {
+  0% {
+    transform: scale(0.45);
+    opacity: 0.92;
+  }
+  70% {
+    transform: scale(1.28);
+    opacity: 0.25;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+
+.seismic-pulse-ring {
+  animation: seismicWaveRing 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  transform-origin: center;
+}
+
+@keyframes floodPulseGlow {
+  0%, 100% {
+    box-shadow: 0 0 12px rgba(239, 68, 68, 0.75);
+  }
+  50% {
+    box-shadow: 0 0 22px rgba(239, 68, 68, 1);
+  }
+}
+
+.flood-alert-badge {
+  animation: floodPulseGlow 1.6s ease-in-out infinite;
+}
+
+@keyframes waveformBeat {
+  0%, 100% {
+    transform: translateX(0px);
+  }
+  50% {
+    transform: translateX(-18px);
+  }
+}
+
+.seismograph-wave {
+  animation: waveformBeat 1.4s linear infinite;
+}
+
+/* Custom Range Slider Dark Tactical Look */
+input[type='range'].tactical-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 9999px;
+  background: rgba(30, 41, 59, 0.9);
+  outline: none;
+}
+
+input[type='range'].tactical-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 2.5px solid currentColor;
+  cursor: pointer;
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.35);
+}
+
+/* Subtle custom scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: #0b1120;
+}
+::-webkit-scrollbar-thumb {
+  background: #263248;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3b4b6b;
+}

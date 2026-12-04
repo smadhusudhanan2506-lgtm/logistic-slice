@@ -1,0 +1,170 @@
+{
+  "metadata": {
+    "status": "placeholder, to be validated with state data",
+    "description": "Data-driven state capacity slicing profiles. Add a new state entry here without changing engine or UI code.",
+    "slice_definitions": {
+      "critical": {
+        "label": "Critical",
+        "items": ["Emergency medicine", "Trauma & first-aid kits", "Life-saving equipment"],
+        "routing_preference": "Most reliable path; switches to fallback air/boat/alternate road during failure",
+        "guaranteed_floor_pct": 65
+      },
+      "bulk": {
+        "label": "Bulk",
+        "items": ["Food grains & rations", "Drinking water", "Fuel & seasonal gear"],
+        "routing_preference": "Cheapest high-volume path; can wait or shift to rail/waterway",
+        "guaranteed_floor_pct": 10
+      },
+      "routine": {
+        "label": "Routine",
+        "items": ["Daily packets", "Hygiene essentials", "Small regular spares"],
+        "routing_preference": "Batched on spare capacity",
+        "guaranteed_floor_pct": 0
+      },
+      "shared_pool": {
+        "label": "Shared Pool",
+        "items": ["Dynamic reserve capacity any slice can borrow when idle or disrupted"],
+        "routing_preference": "Reallocated dynamically to Critical first, then Routine/Bulk",
+        "guaranteed_floor_pct": 0
+      }
+    }
+  },
+  "states": [
+    {
+      "code": "AS",
+      "name": "Assam",
+      "dominant_hazard": "Flood (Brahmaputra & Barak valley inundation)",
+      "route_dependency": "North/South bank highways, Brahmaputra bridges & NF Railway",
+      "primary_mode": "road",
+      "fallback_modes": ["boat", "air", "rail"],
+      "slice_shares": { "critical": 25, "bulk": 50, "routine": 15, "shared_pool": 10 },
+      "buffer_days": { "critical": 10, "bulk": 21, "routine": 7 },
+      "allowed_modes": {
+        "critical": ["road", "boat", "air", "helicopter"],
+        "bulk": ["road", "rail", "boat"],
+        "routine": ["road", "rail"]
+      },
+      "season_trigger": "Monsoon (May–September): pre-stock bulk before monsoon",
+      "note": "Placeholder, to be validated with state data: pre-stock bulk before monsoon; use river boats & air when bridges flood."
+    },
+    {
+      "code": "AR",
+      "name": "Arunachal Pradesh",
+      "dominant_hazard": "Steep terrain, landslides & long mountain distances",
+      "route_dependency": "Single-spine valley highways & high-altitude mountain passes",
+      "primary_mode": "road",
+      "fallback_modes": ["air_drop", "helicopter", "porters"],
+      "slice_shares": { "critical": 40, "bulk": 35, "routine": 15, "shared_pool": 10 },
+      "buffer_days": { "critical": 18, "bulk": 25, "routine": 10 },
+      "allowed_modes": {
+        "critical": ["road", "air_drop", "helicopter", "porters"],
+        "bulk": ["road", "air_drop"],
+        "routine": ["road", "porters"]
+      },
+      "season_trigger": "Monsoon landslides & winter snow pass closures",
+      "note": "Placeholder, to be validated with state data: large critical buffer; fallback air drop & porters for cut-off valleys."
+    },
+    {
+      "code": "SK",
+      "name": "Sikkim",
+      "dominant_hazard": "Landslides, seismic tremors & single highway bottleneck",
+      "route_dependency": "NH-10 single highway corridor & Teesta bridges",
+      "primary_mode": "road",
+      "fallback_modes": ["air", "helicopter"],
+      "slice_shares": { "critical": 40, "bulk": 40, "routine": 10, "shared_pool": 10 },
+      "buffer_days": { "critical": 16, "bulk": 20, "routine": 8 },
+      "allowed_modes": {
+        "critical": ["road", "air", "helicopter"],
+        "bulk": ["road"],
+        "routine": ["road", "helicopter"]
+      },
+      "season_trigger": "Monsoon (June–September): raise critical share in monsoon",
+      "note": "Placeholder, to be validated with state data: raise critical share in monsoon; protect alpine posts from NH-10 cuts."
+    },
+    {
+      "code": "ML",
+      "name": "Meghalaya",
+      "dominant_hazard": "Hill-road landslides & extreme rainfall washouts",
+      "route_dependency": "Escarpment highways (NH-6, Shillong-Dawki-Tura)",
+      "primary_mode": "road",
+      "fallback_modes": ["alternate_road", "helicopter"],
+      "slice_shares": { "critical": 30, "bulk": 45, "routine": 15, "shared_pool": 10 },
+      "buffer_days": { "critical": 12, "bulk": 16, "routine": 7 },
+      "allowed_modes": {
+        "critical": ["road", "alternate_road", "helicopter"],
+        "bulk": ["road", "alternate_road"],
+        "routine": ["road"]
+      },
+      "season_trigger": "Peak rainfall (June–August): smaller frequent bulk trips",
+      "note": "Placeholder, to be validated with state data: smaller frequent bulk trips to reduce axle load on wet slopes."
+    },
+    {
+      "code": "NL",
+      "name": "Nagaland",
+      "dominant_hazard": "Hill-road slope failures & bridge restrictions",
+      "route_dependency": "Dimapur railhead gateway feeding NH-29 & ridge roads",
+      "primary_mode": "road",
+      "fallback_modes": ["alternate_road", "helicopter"],
+      "slice_shares": { "critical": 30, "bulk": 45, "routine": 15, "shared_pool": 10 },
+      "buffer_days": { "critical": 12, "bulk": 18, "routine": 7 },
+      "allowed_modes": {
+        "critical": ["road", "alternate_road", "helicopter"],
+        "bulk": ["road", "rail", "alternate_road"],
+        "routine": ["road"]
+      },
+      "season_trigger": "Monsoon hill-slide window (June–September)",
+      "note": "Placeholder, to be validated with state data: switch to Wokha/Mokokchung alternate road when NH-29 blocks."
+    },
+    {
+      "code": "MN",
+      "name": "Manipur",
+      "dominant_hazard": "Few highways (NH-2/NH-37 landslides & valley floods)",
+      "route_dependency": "Heavy reliance on NH-37 Jiribam link & NH-2",
+      "primary_mode": "road",
+      "fallback_modes": ["air", "helicopter"],
+      "slice_shares": { "critical": 35, "bulk": 40, "routine": 15, "shared_pool": 10 },
+      "buffer_days": { "critical": 14, "bulk": 20, "routine": 8 },
+      "allowed_modes": {
+        "critical": ["road", "air", "helicopter"],
+        "bulk": ["road", "rail"],
+        "routine": ["road", "air"]
+      },
+      "season_trigger": "Monsoon & highway disruption periods",
+      "note": "Placeholder, to be validated with state data: fuel and critical protected; airlift via Imphal when highways block."
+    },
+    {
+      "code": "MZ",
+      "name": "Mizoram",
+      "dominant_hazard": "Single arterial roads & monsoon landslides",
+      "route_dependency": "NH-54 / NH-6 arterial spine & Lengpui airport",
+      "primary_mode": "road",
+      "fallback_modes": ["air", "helicopter", "boat"],
+      "slice_shares": { "critical": 35, "bulk": 40, "routine": 15, "shared_pool": 10 },
+      "buffer_days": { "critical": 15, "bulk": 20, "routine": 8 },
+      "allowed_modes": {
+        "critical": ["road", "air", "helicopter"],
+        "bulk": ["road", "boat"],
+        "routine": ["road"]
+      },
+      "season_trigger": "Monsoon landslide season (May–September)",
+      "note": "Placeholder, to be validated with state data: fuel rationing rule when NH-54 closes; fallback air to remote ridges."
+    },
+    {
+      "code": "TR",
+      "name": "Tripura",
+      "dominant_hazard": "Dependence on highways via other states & riverine floods",
+      "route_dependency": "NH-8 transit corridor & single-line rail link",
+      "primary_mode": "road",
+      "fallback_modes": ["rail", "air"],
+      "slice_shares": { "critical": 35, "bulk": 40, "routine": 15, "shared_pool": 10 },
+      "buffer_days": { "critical": 14, "bulk": 22, "routine": 8 },
+      "allowed_modes": {
+        "critical": ["road", "rail", "air", "helicopter"],
+        "bulk": ["road", "rail"],
+        "routine": ["road", "rail"]
+      },
+      "season_trigger": "Monsoon flood & Assam-Meghalaya transit blockage",
+      "note": "Placeholder, to be validated with state data: fuel and critical protected; fallback rail & air via Agartala."
+    }
+  ]
+}

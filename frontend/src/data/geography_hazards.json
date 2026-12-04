@@ -1,0 +1,78 @@
+{
+  "metadata": {
+    "status": "placeholder, to be validated with field engineering data",
+    "description": "Terrain failure rules and disruption mappings. All durations and percentages are placeholders."
+  },
+  "terrain_behaviors": {
+    "hill_cliff": {
+      "label": "Hill / Cliff Road",
+      "onset": "Sudden",
+      "scope": "Partial segment loss",
+      "capacity_drop_pct": 70,
+      "expected_blockage_days": 3,
+      "notes": "Placeholder: sudden slope failure cuts ~70% capacity for ~3 days."
+    },
+    "floodplain": {
+      "label": "Floodplain Corridor",
+      "onset": "Slow onset",
+      "scope": "Wide valley area",
+      "capacity_drop_pct": 80,
+      "expected_blockage_days": 10,
+      "notes": "Placeholder: wide inundation reduces capacity by ~80% for ~10 days; boats remain usable."
+    },
+    "single_rail": {
+      "label": "Single-Track Rail",
+      "onset": "Binary",
+      "scope": "Full line halt",
+      "capacity_drop_pct": 100,
+      "expected_blockage_days": 4,
+      "notes": "Placeholder: derailment or washout drops rail capacity to 0% for ~4 days."
+    },
+    "plain_road": {
+      "label": "Plain / Valley Highway",
+      "onset": "Gradual",
+      "scope": "Localized",
+      "capacity_drop_pct": 40,
+      "expected_blockage_days": 2,
+      "notes": "Placeholder: localized detour reduces capacity ~40% for ~2 days."
+    }
+  },
+  "disruption_events": {
+    "Landslide": {
+      "label": "Landslide",
+      "target_terrains": ["hill_cliff"],
+      "fallback_terrains": ["plain_road"],
+      "correlated_all": false,
+      "override_drop_pct": null,
+      "override_days": null,
+      "description": "Triggers hill_cliff sudden partial failure (-70% capacity, ~3 days)."
+    },
+    "Flood": {
+      "label": "Flood",
+      "target_terrains": ["floodplain"],
+      "fallback_terrains": ["plain_road"],
+      "correlated_all": false,
+      "override_drop_pct": null,
+      "override_days": null,
+      "description": "Triggers floodplain wide inundation (-80% capacity, ~10 days)."
+    },
+    "Derailment": {
+      "label": "Derailment",
+      "target_terrains": ["single_rail"],
+      "fallback_terrains": ["plain_road"],
+      "correlated_all": false,
+      "override_drop_pct": null,
+      "override_days": null,
+      "description": "Triggers single_rail binary failure (capacity -> 0, ~4 days)."
+    },
+    "Earthquake": {
+      "label": "Earthquake",
+      "target_terrains": ["hill_cliff", "floodplain", "single_rail", "plain_road"],
+      "fallback_terrains": [],
+      "correlated_all": true,
+      "override_drop_pct": 75,
+      "override_days": 5,
+      "description": "Seismic event: correlated failure across multiple segments in the region (-75% capacity, ~5 days)."
+    }
+  }
+}
