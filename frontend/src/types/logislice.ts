@@ -206,6 +206,7 @@ export interface ShipmentItem {
   current_lng: number | null;
   reverse_logistics_status: string;
   is_simulated_movement: boolean;
+  created_at?: string;
 }
 
 export interface RouteItem {

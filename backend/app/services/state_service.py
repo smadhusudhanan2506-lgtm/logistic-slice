@@ -644,6 +644,7 @@ def get_state_workspace(db: Session, state_code: str) -> Dict[str, Any]:
                 "current_lng": s.current_lng,
                 "reverse_logistics_status": s.reverse_logistics_status,
                 "is_simulated_movement": s.is_simulated_movement,
+                "created_at": s.created_at.isoformat() if s.created_at else "",
             }
             for s in shipments
         ],
