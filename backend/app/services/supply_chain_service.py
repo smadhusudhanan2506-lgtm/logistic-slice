@@ -1,6 +1,12 @@
 from typing import Any, Dict, List, Optional
-import numpy as np
-from scipy.optimize import linprog
+try:
+    import numpy as np
+    from scipy.optimize import linprog
+    _HAS_SCIPY = True
+except ImportError:
+    np = None
+    linprog = None
+    _HAS_SCIPY = False
 from sqlalchemy.orm import Session
 from app.models import (
     Depot,
@@ -105,61 +111,91 @@ def calculate_dynamic_supply_allocation(
 
     allocated_by_var = [0.0] * len(variables)
     if variables:
-        # Objective: maximize sum(score_i * x_i) => minimize -score_i * x_i
-        c = np.array([-v["score"] for v in variables], dtype=float)
-        A_ub = []
-        b_ub = []
+        used_lp = False
+        if _HAS_SCIPY and np is not None and linprog is not None:
+            # Objective: maximize sum(score_i * x_i) => minimize -score_i * x_i
+            c = np.array([-v["score"] for v in variables], dtype=float)
+            A_ub = []
+            b_ub = []
 
-        # Constraint 1: sum of allocations for each demand <= required_qty
-        demand_groups: Dict[int, List[int]] = {}
-        # Constraint 2: sum of allocations per (depot, channel) <= available stock
-        depot_chan_groups: Dict[tuple, List[int]] = {}
-        # Constraint 3: route capacity per (depot, destination)
-        route_cap_groups: Dict[tuple, List[int]] = {}
+            demand_groups: Dict[int, List[int]] = {}
+            depot_chan_groups: Dict[tuple, List[int]] = {}
+            route_cap_groups: Dict[tuple, List[int]] = {}
 
-        for idx, v in enumerate(variables):
-            dm_id = v["demand"].id
-            demand_groups.setdefault(dm_id, []).append(idx)
-            dc_key = (v["depot"].depot_id, v["demand"].channel)
-            depot_chan_groups.setdefault(dc_key, []).append(idx)
-            rc_key = (v["depot"].depot_id, v["demand"].destination_id)
-            route_cap_groups.setdefault(rc_key, []).append(idx)
+            for idx, v in enumerate(variables):
+                dm_id = v["demand"].id
+                demand_groups.setdefault(dm_id, []).append(idx)
+                dc_key = (v["depot"].depot_id, v["demand"].channel)
+                depot_chan_groups.setdefault(dc_key, []).append(idx)
+                rc_key = (v["depot"].depot_id, v["demand"].destination_id)
+                route_cap_groups.setdefault(rc_key, []).append(idx)
 
-        for dm_id, idxs in demand_groups.items():
-            row = np.zeros(len(variables))
-            for i in idxs:
-                row[i] = 1.0
-            A_ub.append(row)
-            b_ub.append(variables[idxs[0]]["demand"].required_qty)
-
-        for (d_code, chan), idxs in depot_chan_groups.items():
-            row = np.zeros(len(variables))
-            for i in idxs:
-                row[i] = 1.0
-            A_ub.append(row)
-            b_ub.append(depot_channel_stock.get(d_code, {}).get(chan, 0.0))
-
-        # Helicopter-only routes have tighter payload limits for BULK
-        for (d_code, dst_code), idxs in route_cap_groups.items():
-            modes = variables[idxs[0]]["route"]["transport_modes"]
-            if set(modes).issubset({"helicopter"}):
+            for dm_id, idxs in demand_groups.items():
                 row = np.zeros(len(variables))
                 for i in idxs:
-                    if variables[i]["demand"].channel == "BULK":
-                        row[i] = 1.0
-                if np.any(row):
-                    A_ub.append(row)
-                    b_ub.append(160.0)  # limited sling/cabin bulk capacity for heli
+                    row[i] = 1.0
+                A_ub.append(row)
+                b_ub.append(variables[idxs[0]]["demand"].required_qty)
 
-        res = linprog(
-            c=c,
-            A_ub=np.array(A_ub),
-            b_ub=np.array(b_ub),
-            bounds=(0, None),
-            method="highs",
-        )
-        if res.success:
-            allocated_by_var = [round(float(x), 1) for x in res.x]
+            for (d_code, chan), idxs in depot_chan_groups.items():
+                row = np.zeros(len(variables))
+                for i in idxs:
+                    row[i] = 1.0
+                A_ub.append(row)
+                b_ub.append(depot_channel_stock.get(d_code, {}).get(chan, 0.0))
+
+            for (d_code, dst_code), idxs in route_cap_groups.items():
+                modes = variables[idxs[0]]["route"]["transport_modes"]
+                if set(modes).issubset({"helicopter"}):
+                    row = np.zeros(len(variables))
+                    for i in idxs:
+                        if variables[i]["demand"].channel == "BULK":
+                            row[i] = 1.0
+                    if np.any(row):
+                        A_ub.append(row)
+                        b_ub.append(160.0)
+
+            res = linprog(
+                c=c,
+                A_ub=np.array(A_ub),
+                b_ub=np.array(b_ub),
+                bounds=(0, None),
+                method="highs",
+            )
+            if res.success:
+                allocated_by_var = [round(float(x), 1) for x in res.x]
+                used_lp = True
+
+        if not used_lp:
+            # Lightweight pure-Python constraint solver (for serverless runtimes without scipy/numpy)
+            rem_demand: Dict[int, float] = {v["demand"].id: float(v["demand"].required_qty or 0.0) for v in variables}
+            rem_stock: Dict[tuple, float] = {
+                (d_code, chan): float(qty)
+                for d_code, chans in depot_channel_stock.items()
+                for chan, qty in chans.items()
+            }
+            rem_heli_bulk: Dict[tuple, float] = {}
+            for v in variables:
+                if set(v["route"]["transport_modes"]).issubset({"helicopter"}):
+                    rem_heli_bulk[(v["depot"].depot_id, v["demand"].destination_id)] = 160.0
+
+            for idx in sorted(range(len(variables)), key=lambda i: variables[i]["score"], reverse=True):
+                v = variables[idx]
+                dm_id = v["demand"].id
+                dc_key = (v["depot"].depot_id, v["demand"].channel)
+                rc_key = (v["depot"].depot_id, v["demand"].destination_id)
+                avail_dm = rem_demand.get(dm_id, 0.0)
+                avail_st = rem_stock.get(dc_key, 0.0)
+                cap = min(avail_dm, avail_st)
+                if v["demand"].channel == "BULK" and rc_key in rem_heli_bulk:
+                    cap = min(cap, rem_heli_bulk[rc_key])
+                if cap > 0.1:
+                    qty = round(cap, 1)
+                    allocated_by_var[idx] = qty
+                    rem_demand[dm_id] = max(0.0, avail_dm - qty)
+                    rem_stock[dc_key] = max(0.0, avail_st - qty)
+                    if v["demand"].channel == "BULK" and rc_key in rem_heli_bulk:
+                        rem_heli_bulk[rc_key] = max(0.0, rem_heli_bulk[rc_key] - qty)
 
     # Summarize per-demand and per-channel
     demand_alloc_map: Dict[int, Dict[str, Any]] = {}
