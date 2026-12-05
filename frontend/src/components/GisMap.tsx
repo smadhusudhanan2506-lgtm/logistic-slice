@@ -38,7 +38,6 @@ import {
   DIGITAL_TWIN_RAILWAYS,
   DIGITAL_TWIN_RIVERS,
   DIGITAL_TWIN_ROADS,
-  DIGITAL_TWIN_SPINE,
 } from '../data/digitalTwinRoads';
 import { HazardCanvasOverlay } from './HazardCanvasOverlay';
 
@@ -962,15 +961,19 @@ export const GisMap: React.FC<{
             );
           })}
 
-        {/* Subtle Inter-State Single Digital Twin Spine connecting Neighboring States */}
+        {/* Neighboring NE States Real Curved Highways in Subtle Glowy Blue */}
         {(layers.roadNetworks || layers.roadSegments) &&
-          DIGITAL_TWIN_SPINE.map((sp) => (
+          DIGITAL_TWIN_ROADS.filter(
+            (rd) =>
+              rd.region !== activeRoadFilterRegion &&
+              ['AS', 'AR', 'SK', 'ML', 'NL', 'MN', 'MZ', 'TR'].includes(rd.region)
+          ).map((rd) => (
             <Polyline
-              key={`gis-${sp.id}`}
-              positions={sp.coords}
-              pathOptions={{ color: '#38BDF8', weight: 1.5, opacity: 0.35, dashArray: '4 4' }}
+              key={`gis-nb-${rd.id}`}
+              positions={rd.coords}
+              pathOptions={{ color: '#38BDF8', weight: rd.tier === 'nh' ? 2.0 : 1.1, opacity: 0.32 }}
             >
-              <Tooltip sticky>{sp.name}</Tooltip>
+              <Tooltip sticky>{rd.name} ({rd.region})</Tooltip>
             </Polyline>
           ))}
 

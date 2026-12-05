@@ -14,10 +14,62 @@ from app.models import (
     ShipmentRoute,
     AIRecommendation,
     SupplyAllocation,
+    SupplierCountry,
     Inventory,
     Demand,
     DataSource,
 )
+
+
+BORDER_SHORTAGE_CHANNEL_IMPACTS: Dict[str, List[Dict[str, Any]]] = {
+    "Bangladesh": [
+        {"name": "Cement & Clinker", "channel": "BULK", "states": ("TR", "MZ", "AS"), "qty": 420.0},
+        {"name": "Marine Products / Fish", "channel": "REGULAR", "states": ("TR", "AS", "ML"), "qty": 340.0},
+        {"name": "Processed Foods & Snacks", "channel": "REGULAR", "states": ("TR", "AS", "ML"), "qty": 300.0},
+        {"name": "Garments", "channel": "REGULAR", "states": ("TR", "AS", "ML"), "qty": 240.0},
+        {"name": "Plastic Goods", "channel": "REGULAR", "states": ("TR", "ML", "AS"), "qty": 220.0},
+        {"name": "Cereal Preparations", "channel": "REGULAR", "states": ("TR", "AS"), "qty": 280.0},
+    ],
+    "Myanmar": [
+        {"name": "Betel Nut / Areca Nut", "channel": "BULK", "states": ("MZ", "MN", "AS"), "qty": 260.0},
+        {"name": "Timber / Forest Items", "channel": "BULK", "states": ("MN", "MZ", "NL"), "qty": 360.0},
+        {"name": "Pulses / Agricultural Goods", "channel": "REGULAR", "states": ("MN", "MZ"), "qty": 380.0},
+        {"name": "Consumer Items", "channel": "REGULAR", "states": ("MN", "MZ"), "qty": 280.0},
+    ],
+    "Bhutan": [
+        {"name": "Hydropower", "channel": "CRITICAL", "states": ("AS", "AR"), "qty": 460.0},
+        {"name": "Minerals", "channel": "BULK", "states": ("AS", "ML"), "qty": 350.0},
+        {"name": "Forest & Horticultural Items", "channel": "REGULAR", "states": ("AS",), "qty": 250.0},
+        {"name": "Regional Produce", "channel": "REGULAR", "states": ("AS", "AR"), "qty": 320.0},
+    ],
+    "China": [
+        {"name": "Highland Goods, Wool & Crafts", "channel": "REGULAR", "states": ("SK", "AR"), "qty": 340.0},
+        {"name": "Agricultural & Processed Items", "channel": "REGULAR", "states": ("SK",), "qty": 360.0},
+    ],
+    "Nepal": [
+        {"name": "Highland Goods, Wool & Crafts", "channel": "REGULAR", "states": ("SK", "AR"), "qty": 340.0},
+        {"name": "Agricultural & Processed Items", "channel": "REGULAR", "states": ("SK",), "qty": 360.0},
+    ],
+}
+
+
+def _apply_border_shortages_to_channels(
+    blocked_country_names: List[str],
+    state_code: str,
+    chan_map: Dict[str, Dict[str, Any]],
+) -> None:
+    """Simultaneously adjusts required/shortage quantities for CRITICAL/REGULAR/BULK based on halted country goods."""
+    if not blocked_country_names:
+        return
+    for country_name in blocked_country_names:
+        for item in BORDER_SHORTAGE_CHANNEL_IMPACTS.get(country_name, []):
+            if state_code not in item["states"]:
+                continue
+            ch = item["channel"]
+            if ch in chan_map:
+                surge_qty = float(item["qty"])
+                chan_map[ch]["required"] = round(chan_map[ch]["required"] + surge_qty, 1)
+                chan_map[ch]["shortage"] = round(chan_map[ch]["shortage"] + surge_qty * 0.72, 1)
 
 
 def get_regional_overview(db: Session) -> Dict[str, Any]:
@@ -33,6 +85,12 @@ def get_regional_overview(db: Session) -> Dict[str, Any]:
     active_scenarios = db.query(DisasterScenario).filter(DisasterScenario.status == "Active").all()
     all_recs = db.query(AIRecommendation).order_by(AIRecommendation.id.desc()).limit(8).all()
     all_runs = db.query(SimulationRun).order_by(SimulationRun.id.desc()).limit(10).all()
+    blocked_country_names = [
+        c.name
+        for c in db.query(SupplierCountry)
+        .filter(SupplierCountry.configured_status == "Simulated Interruption")
+        .all()
+    ]
 
     depot_state_lookup = {d.id: d.state_id for d in all_depots}
     latest_active_state_ids = {sc.state_id for sc in active_scenarios} | {
@@ -119,6 +177,10 @@ def get_regional_overview(db: Session) -> Dict[str, Any]:
                 )
             if st_chan[ch]["shortage"] <= 0 and st_chan[ch]["required"] > st_chan[ch]["allocated"]:
                 st_chan[ch]["shortage"] = max(0.0, st_chan[ch]["required"] - st_chan[ch]["allocated"])
+
+        _apply_border_shortages_to_channels(blocked_country_names, st.code, st_chan)
+
+        for ch in ("CRITICAL", "REGULAR", "BULK"):
             st_chan[ch]["required"] = round(st_chan[ch]["required"], 1)
             st_chan[ch]["available"] = round(st_chan[ch]["available"], 1)
             st_chan[ch]["allocated"] = round(st_chan[ch]["allocated"], 1)
@@ -396,6 +458,17 @@ def get_state_workspace(db: Session, state_code: str) -> Dict[str, Any]:
             channel_map[a.channel]["allocated"] = round(channel_map[a.channel]["allocated"] + a.allocated_qty, 1)
             channel_map[a.channel]["shortage"] = round(channel_map[a.channel]["shortage"] + a.shortage_qty, 1)
             channel_map[a.channel]["available"] = max(channel_map[a.channel]["available"], a.available_qty)
+
+    ws_blocked_countries = [
+        c.name
+        for c in db.query(SupplierCountry)
+        .filter(SupplierCountry.configured_status == "Simulated Interruption")
+        .all()
+    ]
+    _apply_border_shortages_to_channels(ws_blocked_countries, state.code, channel_map)
+    ws_total_req = sum(channel_map[ch]["required"] for ch in ("CRITICAL", "REGULAR", "BULK")) or 1.0
+    for ch in ("CRITICAL", "REGULAR", "BULK"):
+        channel_map[ch]["share_pct"] = round((channel_map[ch]["required"] / ws_total_req) * 100.0, 1)
 
     depot_id_lookup = {d.id: d for d in depots}
     dist_lookup = {d.id: d for d in districts}

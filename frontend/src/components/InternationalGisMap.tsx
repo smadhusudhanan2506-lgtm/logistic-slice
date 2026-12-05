@@ -29,7 +29,6 @@ import {
   DIGITAL_TWIN_RAILWAYS,
   DIGITAL_TWIN_RIVERS,
   DIGITAL_TWIN_ROADS,
-  DIGITAL_TWIN_SPINE,
 } from '../data/digitalTwinRoads';
 import {
   computeShortagesForBlockedCountries,
@@ -162,7 +161,6 @@ export const InternationalGisMap: React.FC<{
 
   const [inspected, setInspected] = useState<IntlInspected>(null);
   const [showLayers, setShowLayers] = useState(false);
-  const [showLegend, setShowLegend] = useState(true);
   const [basemap, setBasemap] = useState<'satellite' | 'street'>('satellite');
   const [tradeBusy, setTradeBusy] = useState<string | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -414,31 +412,6 @@ export const InternationalGisMap: React.FC<{
           )}
         </div>
 
-        {/* Bottom-Left Legend */}
-        <div className="absolute bottom-6 left-3 z-[450]">
-          <button
-            onClick={() => setShowLegend((v) => !v)}
-            className="mb-1.5 px-3 py-1.5 rounded-full bg-[#0B1120]/82 backdrop-blur-md border border-white/15 text-[11px] font-semibold text-slate-100 flex items-center gap-1.5 shadow-xl"
-          >
-            <Compass className="w-3.5 h-3.5 text-violet-400" />
-            {showLegend ? 'Hide Map Legend' : 'Legend'}
-          </button>
-          {showLegend && (
-            <div className="bg-[#0B1120]/85 backdrop-blur-md border border-white/15 rounded-xl p-3 text-[11px] text-slate-200 space-y-1.5 w-64 shadow-2xl">
-              <div className="font-semibold text-white pb-1 border-b border-white/10">Digital Twin &amp; Blockade Legend</div>
-              <LRow color="#38BDF8" label="Glowy Blue Digital Twin Roadways" />
-              <LRow color="#BAE6FD" dashed label="Hatched State Railway Track" />
-              <LRow color="#FFFFFF" label="Thick Black & White = Blocked Country" />
-              <LRow color="#FCA5A5" label="Light Red State = Import Shortage" />
-              <LRow color="#10B981" label="Open Border Gateway / Active Link" />
-              <LRow color="#F97316" label="Delayed / Disaster-Impacted Link" />
-              <div className="text-[10px] text-slate-400 pt-1 border-t border-white/10">
-                Click any state or country to zoom in &amp; reveal all real roadways.
-              </div>
-            </div>
-          )}
-        </div>
-
         <MapContainer center={[26.2, 91.8]} zoom={6} zoomControl={false} className="w-full h-full">
           <IntlMapBinder onReady={(m) => { mapRef.current = m; }} />
           <IntlMapZoomController
@@ -656,18 +629,33 @@ export const InternationalGisMap: React.FC<{
               </Polygon>
             ))}
 
-          {/* DEFAULT VIEW (Nothing zoomed in): Clean 3-Layer Glowy Digital Twin Spine */}
+          {/* DEFAULT VIEW (Nothing zoomed in): All 8 NE States Real Curved Highway Network in Glowy Blue Lines */}
           {layers.roadNetworks &&
             !(inspected && (inspected.kind === 'state' || inspected.kind === 'country')) &&
-            DIGITAL_TWIN_SPINE.map((sp) => (
-              <React.Fragment key={`intl-sp-${sp.id}`}>
-                <Polyline positions={sp.coords} pathOptions={{ color: '#1D4ED8', weight: 10, opacity: 0.24 }} />
-                <Polyline positions={sp.coords} pathOptions={{ color: '#0EA5E9', weight: 5.2, opacity: 0.48 }} />
-                <Polyline positions={sp.coords} pathOptions={{ color: '#7DD3FC', weight: 2.2, opacity: 0.98 }}>
-                  <Tooltip sticky>{sp.name}</Tooltip>
-                </Polyline>
-              </React.Fragment>
-            ))}
+            DIGITAL_TWIN_ROADS.filter((rd) =>
+              ['AS', 'AR', 'SK', 'ML', 'NL', 'MN', 'MZ', 'TR'].includes(rd.region)
+            ).map((rd) => {
+              const wGlow = rd.tier === 'nh' ? 6.2 : rd.tier === 'sh' ? 4.2 : 3.0;
+              const wCore = rd.tier === 'nh' ? 2.0 : rd.tier === 'sh' ? 1.35 : 1.0;
+              return (
+                <React.Fragment key={`intl-reg-${rd.id}`}>
+                  <Polyline
+                    positions={rd.coords}
+                    pathOptions={{ color: '#1D4ED8', weight: wGlow + 2.4, opacity: 0.2, interactive: false }}
+                  />
+                  <Polyline
+                    positions={rd.coords}
+                    pathOptions={{ color: '#0EA5E9', weight: wGlow, opacity: 0.42, interactive: false }}
+                  />
+                  <Polyline
+                    positions={rd.coords}
+                    pathOptions={{ color: '#7DD3FC', weight: wCore, opacity: 0.94 }}
+                  >
+                    <Tooltip sticky>{rd.name} ({rd.region})</Tooltip>
+                  </Polyline>
+                </React.Fragment>
+              );
+            })}
 
           {/* Clean State Capitals in Regional View (zero overlapping label clutter) */}
           {layers.roadNetworks &&
@@ -1017,6 +1005,8 @@ export const InternationalGisMap: React.FC<{
             const stDeps = crossBorderData.dependencies.filter((d: any) => d.receiving_state === inspected.code);
             const shortage = tradeShortages.stateShortages[inspected.code as NEStateCode];
             const missingItems = shortage?.missingItems || [];
+            const stateCard = (overview.state_cards || []).find((sc: any) => sc.code === inspected.code);
+            const scChan = stateCard?.supply_channels;
             return (
               <>
                 <div className="p-3.5 border-b border-[#263248] bg-[#0E1629] flex items-center justify-between">
@@ -1028,6 +1018,31 @@ export const InternationalGisMap: React.FC<{
                   </button>
                 </div>
                 <div className="p-3.5 overflow-y-auto space-y-3 text-xs">
+                  {scChan && (
+                    <div className="bg-[#182235] border border-[#263248] rounded-xl p-2.5 space-y-1.5">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-300 flex justify-between">
+                        <span>Live Supply Mix (Shortage Adjusted)</span>
+                        <span className="text-sky-300">{stateCard?.fulfilment_pct}% Fulfilled</span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5 text-center">
+                        <div className="rounded-lg p-1.5 bg-red-500/15 border border-red-500/40">
+                          <div className="text-[9px] font-bold text-red-300">CRITICAL</div>
+                          <div className="text-sm font-extrabold text-white">{scChan.CRITICAL?.share_pct ?? 0}%</div>
+                          <div className="text-[9px] text-red-200">Gap {scChan.CRITICAL?.shortage ?? 0}</div>
+                        </div>
+                        <div className="rounded-lg p-1.5 bg-sky-500/15 border border-sky-500/40">
+                          <div className="text-[9px] font-bold text-sky-300">REGULAR</div>
+                          <div className="text-sm font-extrabold text-white">{scChan.REGULAR?.share_pct ?? 0}%</div>
+                          <div className="text-[9px] text-sky-200">Gap {scChan.REGULAR?.shortage ?? 0}</div>
+                        </div>
+                        <div className="rounded-lg p-1.5 bg-emerald-500/15 border border-emerald-500/40">
+                          <div className="text-[9px] font-bold text-emerald-300">BULK</div>
+                          <div className="text-sm font-extrabold text-white">{scChan.BULK?.share_pct ?? 0}%</div>
+                          <div className="text-[9px] text-emerald-200">Gap {scChan.BULK?.shortage ?? 0}</div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                   {missingItems.length > 0 ? (
                     <div className="p-3 rounded-xl bg-red-950/75 border border-red-400/60 space-y-2.5">
                       <div className="flex items-start justify-between gap-2">
@@ -1133,16 +1148,3 @@ const IntlMapZoomController: React.FC<{
   }, [inspected, countries, states, map]);
   return null;
 };
-
-const LRow: React.FC<{ color: string; label: string; dashed?: boolean }> = ({ color, label, dashed }) => (
-  <div className="flex items-center gap-2">
-    <span
-      className="w-4 h-1.5 rounded-sm shrink-0"
-      style={{
-        backgroundColor: dashed ? 'transparent' : color,
-        borderTop: dashed ? `2px dashed ${color}` : undefined,
-      }}
-    />
-    <span className="truncate">{label}</span>
-  </div>
-);

@@ -8,7 +8,6 @@ import {
   DIGITAL_TWIN_RAILWAYS,
   DIGITAL_TWIN_RIVERS,
   DIGITAL_TWIN_ROADS,
-  DIGITAL_TWIN_SPINE,
 } from '../data/digitalTwinRoads';
 import {
   AlertTriangle,
@@ -994,26 +993,32 @@ export const OverviewPage: React.FC = () => {
                     });
                   })()}
 
-                  {/* DEFAULT MODE (Neither state nor country touched): ONLY Clean Single Glowy Blue Digital Twin Spine */}
+                  {/* DEFAULT MODE (Neither state nor country touched): All 8 NE States Real Curved Highway Network in Glowy Blue */}
                   {!focusedTarget &&
-                    DIGITAL_TWIN_SPINE.map((sp) => (
-                      <React.Fragment key={sp.id}>
-                        <Polyline
-                          positions={sp.coords}
-                          pathOptions={{ color: '#1D4ED8', weight: 10, opacity: 0.24 }}
-                        />
-                        <Polyline
-                          positions={sp.coords}
-                          pathOptions={{ color: '#0EA5E9', weight: 5.2, opacity: 0.48 }}
-                        />
-                        <Polyline
-                          positions={sp.coords}
-                          pathOptions={{ color: '#7DD3FC', weight: 2.2, opacity: 0.98 }}
-                        >
-                          <Tooltip sticky>{sp.name}</Tooltip>
-                        </Polyline>
-                      </React.Fragment>
-                    ))}
+                    DIGITAL_TWIN_ROADS.filter((rd) =>
+                      ['AS', 'AR', 'SK', 'ML', 'NL', 'MN', 'MZ', 'TR'].includes(rd.region)
+                    ).map((rd) => {
+                      const wGlow = rd.tier === 'nh' ? 6.0 : rd.tier === 'sh' ? 4.0 : 2.8;
+                      const wCore = rd.tier === 'nh' ? 1.9 : rd.tier === 'sh' ? 1.3 : 0.95;
+                      return (
+                        <React.Fragment key={`ov-reg-${rd.id}`}>
+                          <Polyline
+                            positions={rd.coords}
+                            pathOptions={{ color: '#1D4ED8', weight: wGlow + 2.2, opacity: 0.2, interactive: false }}
+                          />
+                          <Polyline
+                            positions={rd.coords}
+                            pathOptions={{ color: '#0EA5E9', weight: wGlow, opacity: 0.42, interactive: false }}
+                          />
+                          <Polyline
+                            positions={rd.coords}
+                            pathOptions={{ color: '#7DD3FC', weight: wCore, opacity: 0.94 }}
+                          >
+                            <Tooltip sticky>{rd.name} ({rd.region})</Tooltip>
+                          </Polyline>
+                        </React.Fragment>
+                      );
+                    })}
 
                   {!focusedTarget &&
                     DIGITAL_TWIN_HUBS.filter(
