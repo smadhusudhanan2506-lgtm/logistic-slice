@@ -38,7 +38,13 @@ import {
   DIGITAL_TWIN_RAILWAYS,
   DIGITAL_TWIN_RIVERS,
   DIGITAL_TWIN_ROADS,
+  MID_INDIA_ROADS,
 } from '../data/digitalTwinRoads';
+import {
+  buildTightHazardPolygons,
+  computeSafeAvoidanceRoutes,
+  splitRoadByHazards,
+} from '../utils/hazardRoadClipper';
 import { HazardCanvasOverlay } from './HazardCanvasOverlay';
 
 // Fix default Leaflet marker icon paths in Vite
@@ -277,6 +283,24 @@ export const GisMap: React.FC<{
   };
 
   const activeRoadFilterRegion = workspace?.state?.code;
+
+  const tightHazardPolys = useMemo(
+    () => buildTightHazardPolygons(workspace?.active_scenarios || []),
+    [workspace?.active_scenarios]
+  );
+
+  const safeAvoidanceRoutes = useMemo(() => {
+    if (!workspace?.active_scenarios?.length || !activeRoadFilterRegion) return [];
+    const stRoads = DIGITAL_TWIN_ROADS.filter((rd) => rd.region === activeRoadFilterRegion);
+    const stHubs = DIGITAL_TWIN_HUBS.filter((h) => h.region === activeRoadFilterRegion);
+    return computeSafeAvoidanceRoutes(
+      stRoads,
+      stHubs,
+      workspace.active_scenarios,
+      workspace.depots || [],
+      workspace.destinations || []
+    );
+  }, [activeRoadFilterRegion, workspace?.active_scenarios, workspace?.depots, workspace?.destinations]);
 
   if (!workspace) {
     return (
@@ -961,7 +985,17 @@ export const GisMap: React.FC<{
             );
           })}
 
-        {/* Neighboring NE States Real Curved Highways in Subtle Glowy Blue */}
+        {/* Mid-India & Neighboring NE States Real Curved Highways in Subtle Glowy Blue */}
+        {(layers.roadNetworks || layers.roadSegments) &&
+          MID_INDIA_ROADS.map((rd) => (
+            <Polyline
+              key={`gis-mid-${rd.id}`}
+              positions={rd.coords}
+              pathOptions={{ color: '#38BDF8', weight: rd.tier === 'nh' ? 2.2 : 1.3, opacity: 0.34 }}
+            >
+              <Tooltip sticky>{rd.name} (Mid-India Corridor)</Tooltip>
+            </Polyline>
+          ))}
         {(layers.roadNetworks || layers.roadSegments) &&
           DIGITAL_TWIN_ROADS.filter(
             (rd) =>
@@ -977,70 +1011,96 @@ export const GisMap: React.FC<{
             </Polyline>
           ))}
 
-        {/* Active State ONLY: Real Curved OpenStreetMap Roadways in Glowy Digital Twin Blue (turns ORANGE in disaster zone -> use alternate way) */}
+        {/* Active State ONLY: Real Curved OpenStreetMap Roadways in Glowy Blue (ONLY localized Disaster/Riot slice turns RED) */}
         {(layers.roadNetworks || layers.roadSegments) &&
           DIGITAL_TWIN_ROADS.filter((rd) => rd.region === activeRoadFilterRegion).map((rd) => {
-            const activePolys = (workspace.active_scenarios || [])
-              .filter((sc: any) => sc.polygon_geojson?.coordinates?.[0])
-              .map((sc: any) => turf.polygon(sc.polygon_geojson.coordinates));
-            const lineGeo = turf.lineString(rd.coords.map((c) => [c[1], c[0]]));
-            const hitsDisaster = activePolys.some((poly: any) => {
-              try {
-                if (turf.booleanIntersects(lineGeo, poly)) return true;
-                const bPoly = turf.buffer(poly, 8, { units: 'kilometers' });
-                return bPoly && bPoly.type === 'Feature' ? turf.booleanIntersects(lineGeo, bPoly) : false;
-              } catch {
-                return false;
-              }
-            });
+            const { safeSegments, hazardSegments } = splitRoadByHazards(rd.coords, tightHazardPolys);
             const wOuter = rd.tier === 'nh' ? 11 : rd.tier === 'sh' ? 8 : 5.6;
             const wMid = rd.tier === 'nh' ? 5.8 : rd.tier === 'sh' ? 4.2 : 3.0;
             const wCore = rd.tier === 'nh' ? 2.4 : rd.tier === 'sh' ? 1.7 : 1.3;
             return (
               <React.Fragment key={rd.id}>
-                {/* Layer 1: Wide Neon Outer Aura */}
-                <Polyline
-                  positions={rd.coords}
-                  pathOptions={{
-                    color: hitsDisaster ? '#EA580C' : '#1D4ED8',
-                    weight: hitsDisaster ? wOuter + 2 : wOuter,
-                    opacity: hitsDisaster ? 0.36 : 0.22,
-                  }}
-                />
-                {/* Layer 2: Luminous Electric Mid Halo */}
-                <Polyline
-                  positions={rd.coords}
-                  pathOptions={{
-                    color: hitsDisaster ? '#F97316' : '#0EA5E9',
-                    weight: hitsDisaster ? wMid + 1 : wMid,
-                    opacity: hitsDisaster ? 0.68 : 0.45,
-                  }}
-                />
-                {/* Layer 3: Crisp High-Contrast Glowing Core */}
-                <Polyline
-                  positions={rd.coords}
-                  pathOptions={{
-                    color: hitsDisaster ? '#FED7AA' : '#7DD3FC',
-                    weight: wCore,
-                    dashArray: hitsDisaster ? '8 5' : undefined,
-                    opacity: 0.98,
-                  }}
-                >
-                  <Tooltip sticky>
-                    <div className="text-xs">
-                      <strong>{rd.name}</strong> ({rd.region})<br />
-                      Status:{' '}
-                      <b style={{ color: hitsDisaster ? '#FB923C' : '#38BDF8' }}>
-                        {hitsDisaster
-                          ? 'Unavailable (Connects Disaster Zone) — Use Alternate Blue Route'
-                          : 'Normal Open Highway (Glowy Blue)'}
-                      </b>
-                    </div>
-                  </Tooltip>
-                </Polyline>
+                {safeSegments.map((segCoords, sIdx) => (
+                  <React.Fragment key={`${rd.id}-safe-${sIdx}`}>
+                    <Polyline
+                      positions={segCoords}
+                      pathOptions={{ color: '#1D4ED8', weight: wOuter, opacity: 0.22 }}
+                    />
+                    <Polyline
+                      positions={segCoords}
+                      pathOptions={{ color: '#0EA5E9', weight: wMid, opacity: 0.45 }}
+                    />
+                    <Polyline
+                      positions={segCoords}
+                      pathOptions={{ color: '#7DD3FC', weight: wCore, opacity: 0.98 }}
+                    >
+                      <Tooltip sticky>
+                        <div className="text-xs">
+                          <strong>{rd.name}</strong> ({rd.region})<br />
+                          Status: <b style={{ color: '#38BDF8' }}>Open Highway (Glowy Blue)</b>
+                        </div>
+                      </Tooltip>
+                    </Polyline>
+                  </React.Fragment>
+                ))}
+                {hazardSegments.map((hazCoords, hIdx) => (
+                  <React.Fragment key={`${rd.id}-haz-${hIdx}`}>
+                    <Polyline
+                      positions={hazCoords}
+                      pathOptions={{ color: '#991B1B', weight: wOuter + 2, opacity: 0.42 }}
+                    />
+                    <Polyline
+                      positions={hazCoords}
+                      pathOptions={{ color: '#EF4444', weight: wMid + 1.2, opacity: 0.78 }}
+                    />
+                    <Polyline
+                      positions={hazCoords}
+                      pathOptions={{ color: '#FCA5A5', weight: wCore, dashArray: '7 5', opacity: 0.98 }}
+                    >
+                      <Tooltip sticky>
+                        <div className="text-xs">
+                          <strong>{rd.name}</strong> ({rd.region})<br />
+                          Status:{' '}
+                          <b style={{ color: '#FCA5A5' }}>
+                            Disrupted Section (Disaster / Riot Zone) — Use Green Safe Bypass
+                          </b>
+                        </div>
+                      </Tooltip>
+                    </Polyline>
+                  </React.Fragment>
+                ))}
               </React.Fragment>
             );
           })}
+
+        {/* Glowing GREEN Traffic-Free & Safe Avoidance Routes Bypassing Active Disasters / Riots */}
+        {(layers.roadNetworks || layers.roadSegments) &&
+          safeAvoidanceRoutes.map((sr) => (
+            <React.Fragment key={sr.id}>
+              <Polyline
+                positions={sr.coords}
+                pathOptions={{ color: '#15803D', weight: 10, opacity: 0.30, interactive: false }}
+              />
+              <Polyline
+                positions={sr.coords}
+                pathOptions={{ color: '#22C55E', weight: 5.5, opacity: 0.68, interactive: false }}
+              />
+              <Polyline
+                positions={sr.coords}
+                pathOptions={{ color: '#86EFAC', weight: 2.4, dashArray: '9 5', opacity: 0.98 }}
+              >
+                <Tooltip sticky>
+                  <div className="text-xs">
+                    <strong style={{ color: '#4ADE80' }}>Green Safe &amp; Traffic-Free Bypass Route</strong>
+                    <br />
+                    {sr.originName} → {sr.destName} ({sr.distanceKm} km)
+                    <br />
+                    <span>{sr.reason}</span>
+                  </div>
+                </Tooltip>
+              </Polyline>
+            </React.Fragment>
+          ))}
 
         {/* Active State ONLY: Glowy Blue Hatched Railway Tracks */}
         {layers.railways &&
@@ -1213,16 +1273,21 @@ export const GisMap: React.FC<{
           workspace.routes
             .filter((r) => r.route_type === 'alternative')
             .map((r) => (
-              <Polyline
-                key={r.route_code}
-                positions={toLatLngLine(r.geometry_geojson.coordinates)}
-                pathOptions={{ color: '#0EA5E9', weight: 3.5, dashArray: '6 5', opacity: 0.85 }}
-              >
-                <Tooltip sticky>
-                  Alternative Route ({r.transport_modes.join('+')}): {r.total_distance_km} km ·{' '}
-                  {r.estimated_time_min} min
-                </Tooltip>
-              </Polyline>
+              <React.Fragment key={r.route_code}>
+                <Polyline
+                  positions={toLatLngLine(r.geometry_geojson.coordinates)}
+                  pathOptions={{ color: '#15803D', weight: 7, opacity: 0.28, interactive: false }}
+                />
+                <Polyline
+                  positions={toLatLngLine(r.geometry_geojson.coordinates)}
+                  pathOptions={{ color: '#22C55E', weight: 3.6, dashArray: '7 5', opacity: 0.94 }}
+                >
+                  <Tooltip sticky>
+                    Green Safe Alternative Route ({r.transport_modes.join('+')}): {r.total_distance_km} km ·{' '}
+                    {r.estimated_time_min} min
+                  </Tooltip>
+                </Polyline>
+              </React.Fragment>
             ))}
 
         {/* Highlighted Shipment Route */}

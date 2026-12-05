@@ -29,6 +29,9 @@ import {
   DIGITAL_TWIN_RAILWAYS,
   DIGITAL_TWIN_RIVERS,
   DIGITAL_TWIN_ROADS,
+  MID_INDIA_HUB_COORDS,
+  MID_INDIA_RECOVERY_ROUTES,
+  MID_INDIA_ROADS,
 } from '../data/digitalTwinRoads';
 import {
   computeShortagesForBlockedCountries,
@@ -319,6 +322,23 @@ export const InternationalGisMap: React.FC<{
               className="px-3 py-1.5 rounded-xl bg-sky-600/85 hover:bg-sky-500 border border-sky-300/50 text-xs font-semibold text-white flex items-center gap-1 shadow-2xl"
             >
               <RotateCcw className="w-3.5 h-3.5" /> Reset Zoom
+            </button>
+          )}
+          {tradeShortages.affectedStateCodes.length > 0 && (
+            <button
+              onClick={() =>
+                mapRef.current?.flyToBounds(
+                  [
+                    [21.4, 80.5],
+                    [29.2, 97.2],
+                  ],
+                  { padding: [22, 22], duration: 0.75 }
+                )
+              }
+              className="px-3 py-1.5 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 border border-emerald-300/50 text-xs font-bold text-white flex items-center gap-1 shadow-2xl"
+              title="Zoom out to view full green recovery corridors from Mid-India to affected NE state hubs"
+            >
+              <Compass className="w-3.5 h-3.5" /> Mid-India Green Routes
             </button>
           )}
           <div className="flex bg-[#0B1120]/82 backdrop-blur-md border border-white/15 rounded-xl p-1 text-[11px] shadow-2xl">
@@ -629,6 +649,31 @@ export const InternationalGisMap: React.FC<{
               </Polygon>
             ))}
 
+          {/* Mid-India Connecting National Highways in Glowy Blue Lines */}
+          {layers.roadNetworks &&
+            MID_INDIA_ROADS.map((rd) => {
+              const wGlow = rd.tier === 'nh' ? 6.2 : 4.2;
+              const wCore = rd.tier === 'nh' ? 2.0 : 1.35;
+              return (
+                <React.Fragment key={`mid-intl-${rd.id}`}>
+                  <Polyline
+                    positions={rd.coords}
+                    pathOptions={{ color: '#1D4ED8', weight: wGlow + 2.4, opacity: 0.2, interactive: false }}
+                  />
+                  <Polyline
+                    positions={rd.coords}
+                    pathOptions={{ color: '#0EA5E9', weight: wGlow, opacity: 0.42, interactive: false }}
+                  />
+                  <Polyline
+                    positions={rd.coords}
+                    pathOptions={{ color: '#7DD3FC', weight: wCore, opacity: 0.92 }}
+                  >
+                    <Tooltip sticky>{rd.name} (Mid-India Supply Trunk)</Tooltip>
+                  </Polyline>
+                </React.Fragment>
+              );
+            })}
+
           {/* DEFAULT VIEW (Nothing zoomed in): All 8 NE States Real Curved Highway Network in Glowy Blue Lines */}
           {layers.roadNetworks &&
             !(inspected && (inspected.kind === 'state' || inspected.kind === 'country')) &&
@@ -656,6 +701,76 @@ export const InternationalGisMap: React.FC<{
                 </React.Fragment>
               );
             })}
+
+          {/* BEST GREEN RECOVERY ROUTES FROM MID-INDIA TO AFFECTED SHORTAGE STATE HUBS */}
+          {layers.roadNetworks &&
+            tradeShortages.affectedStateCodes.map((stCode) => {
+              const rec = MID_INDIA_RECOVERY_ROUTES[stCode];
+              const shortage = tradeShortages.stateShortages[stCode];
+              if (!rec) return null;
+              return (
+                <React.Fragment key={`mid-rec-${stCode}`}>
+                  <Polyline
+                    positions={rec.coords}
+                    pathOptions={{ color: '#15803D', weight: 10.5, opacity: 0.34, interactive: false }}
+                  />
+                  <Polyline
+                    positions={rec.coords}
+                    pathOptions={{ color: '#22C55E', weight: 6.2, opacity: 0.72, interactive: false }}
+                  />
+                  <Polyline
+                    positions={rec.coords}
+                    pathOptions={{
+                      color: '#86EFAC',
+                      weight: 2.8,
+                      dashArray: '10 6',
+                      opacity: 0.98,
+                    }}
+                    eventHandlers={{
+                      click: () => setInspected({ kind: 'state', code: stCode }),
+                    }}
+                  >
+                    <Tooltip sticky>
+                      <div>
+                        <strong style={{ color: '#4ADE80' }}>
+                          Mid-India Recovery Route → {rec.hubName}
+                        </strong>
+                        <div>{rec.corridorName} · ~{rec.distanceKm} km</div>
+                        <div style={{ fontSize: '11px', marginTop: '3px' }}>
+                          Replenishing:{' '}
+                          {shortage.missingItems.map((m) => `${m.icon} ${m.name}`).join(', ')}
+                        </div>
+                      </div>
+                    </Tooltip>
+                  </Polyline>
+                </React.Fragment>
+              );
+            })}
+
+          {/* Mid-India Supply Hub Origin Pin (Visible whenever Mid-India recovery routes or roads are active) */}
+          {layers.roadNetworks && (
+            <Marker
+              position={MID_INDIA_HUB_COORDS}
+              icon={L.divIcon({
+                className: 'mid-india-hub-pin',
+                html: `<div style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap;background:${
+                  tradeShortages.affectedStateCodes.length > 0 ? 'rgba(6,78,59,0.94)' : 'rgba(11,17,32,0.9)'
+                };border:2px solid ${
+                  tradeShortages.affectedStateCodes.length > 0 ? '#4ADE80' : '#38BDF8'
+                };color:#FFFFFF;padding:2px 8px;border-radius:9999px;font-size:10px;font-weight:800;box-shadow:0 0 14px ${
+                  tradeShortages.affectedStateCodes.length > 0 ? 'rgba(34,197,94,0.65)' : 'rgba(56,189,248,0.45)'
+                };">
+                         <span>🇮🇳 Mid-India Supply Hub (Varanasi–Kanpur)</span>
+                       </div>`,
+                iconSize: [215, 22],
+                iconAnchor: [108, 11],
+              })}
+            >
+              <Tooltip>
+                Mid-India National Replenishment Hub · Dispatches Shortage Goods via Green Corridor to Affected NE State Hubs
+              </Tooltip>
+            </Marker>
+          )}
 
           {/* Clean State Capitals in Regional View (zero overlapping label clutter) */}
           {layers.roadNetworks &&
@@ -1062,6 +1177,21 @@ export const InternationalGisMap: React.FC<{
                           Reset All Trade
                         </button>
                       </div>
+
+                      {MID_INDIA_RECOVERY_ROUTES[inspected.code] && (
+                        <div className="p-2 rounded-lg bg-emerald-950/85 border border-emerald-400/60 space-y-0.5">
+                          <div className="text-[10px] font-bold text-emerald-300 uppercase">
+                            🟢 Best Mid-India Supply Recovery Route
+                          </div>
+                          <div className="text-[11px] font-semibold text-white">
+                            {MID_INDIA_RECOVERY_ROUTES[inspected.code].corridorName}
+                          </div>
+                          <div className="text-[10px] text-emerald-200">
+                            Target Hub: {MID_INDIA_RECOVERY_ROUTES[inspected.code].hubName} · ~
+                            {MID_INDIA_RECOVERY_ROUTES[inspected.code].distanceKm} km via Siliguri
+                          </div>
+                        </div>
+                      )}
 
                       <div className="space-y-1.5">
                         {missingItems.map((m) => (

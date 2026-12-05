@@ -1,12 +1,21 @@
 import realStateRoads from './realStateRoads.json';
 import realCountryRoads from './realCountryRoads.json';
+import midIndiaData from './midIndiaRoutes.json';
 
 export interface DigitalTwinRoad {
   id: string;
   name: string;
-  region: 'AS' | 'AR' | 'SK' | 'ML' | 'NL' | 'MN' | 'MZ' | 'TR' | 'BD' | 'BT' | 'NP' | 'MM' | 'CN';
+  region: 'AS' | 'AR' | 'SK' | 'ML' | 'NL' | 'MN' | 'MZ' | 'TR' | 'BD' | 'BT' | 'NP' | 'MM' | 'CN' | 'MID';
   tier: 'nh' | 'sh' | 'arterial';
   coords: [number, number][]; // [lat, lng]
+}
+
+export interface MidIndiaRecoveryRoute {
+  stateCode: string;
+  hubName: string;
+  corridorName: string;
+  distanceKm: number;
+  coords: [number, number][];
 }
 
 export interface DigitalTwinHub {
@@ -235,3 +244,11 @@ export const DIGITAL_TWIN_ROADS: DigitalTwinRoad[] = [
   ...(realStateRoads as DigitalTwinRoad[]),
   ...(realCountryRoads as DigitalTwinRoad[]),
 ];
+
+export const MID_INDIA_ROADS: DigitalTwinRoad[] = (midIndiaData.mid_india_roads || []) as unknown as DigitalTwinRoad[];
+
+export const MID_INDIA_RECOVERY_ROUTES: Record<string, MidIndiaRecoveryRoute> =
+  (midIndiaData.recovery_routes || {}) as unknown as Record<string, MidIndiaRecoveryRoute>;
+
+export const MID_INDIA_HUB_COORDS: [number, number] = [25.3176, 82.9739]; // Mid-India Kanpur/Varanasi National Freight Origin
+

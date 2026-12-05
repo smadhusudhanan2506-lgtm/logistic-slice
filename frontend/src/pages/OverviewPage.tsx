@@ -8,7 +8,15 @@ import {
   DIGITAL_TWIN_RAILWAYS,
   DIGITAL_TWIN_RIVERS,
   DIGITAL_TWIN_ROADS,
+  MID_INDIA_HUB_COORDS,
+  MID_INDIA_RECOVERY_ROUTES,
+  MID_INDIA_ROADS,
 } from '../data/digitalTwinRoads';
+import {
+  buildTightHazardPolygons,
+  computeSafeAvoidanceRoutes,
+  splitRoadByHazards,
+} from '../utils/hazardRoadClipper';
 import {
   AlertTriangle,
   ArrowRight,
@@ -34,20 +42,33 @@ import {
   NEStateCode,
 } from '../data/borderTradeGoods';
 
-const OverviewMapZoomController: React.FC<{ focusedTarget: any | null }> = ({ focusedTarget }) => {
+const OverviewMapZoomController: React.FC<{
+  focusedTarget: any | null;
+  showMidIndiaView: boolean;
+}> = ({ focusedTarget, showMidIndiaView }) => {
   const map = useMap();
   useEffect(() => {
     setTimeout(() => map.invalidateSize(), 120);
   }, [map]);
   useEffect(() => {
     if (!focusedTarget) {
-      map.flyToBounds(
-        [
-          [21.25, 86.8],
-          [29.65, 98.15],
-        ],
-        { padding: [14, 14], duration: 0.7 }
-      );
+      if (showMidIndiaView) {
+        map.flyToBounds(
+          [
+            [21.4, 80.5],
+            [29.2, 97.2],
+          ],
+          { padding: [14, 14], duration: 0.75 }
+        );
+      } else {
+        map.flyToBounds(
+          [
+            [21.25, 86.8],
+            [29.65, 98.15],
+          ],
+          { padding: [14, 14], duration: 0.7 }
+        );
+      }
       return;
     }
     const coords: number[][] = focusedTarget.boundary_geojson?.coordinates?.[0] || [];
@@ -57,7 +78,7 @@ const OverviewMapZoomController: React.FC<{ focusedTarget: any | null }> = ({ fo
     } else if (focusedTarget.center_lat && focusedTarget.center_lng) {
       map.flyTo([focusedTarget.center_lat, focusedTarget.center_lng], 7, { duration: 0.75 });
     }
-  }, [focusedTarget?.code, focusedTarget?.name, map]);
+  }, [focusedTarget?.code, focusedTarget?.name, showMidIndiaView, map]);
   return null;
 };
 
@@ -79,14 +100,17 @@ export const OverviewPage: React.FC = () => {
   const [focusedStateCode, setFocusedStateCode] = useState<string | null>(null);
   const [focusedCountryName, setFocusedCountryName] = useState<string | null>(null);
   const [blockActionLoading, setBlockActionLoading] = useState(false);
+  const [showMidIndiaView, setShowMidIndiaView] = useState(false);
 
   const handleTouchState = (code: string | null) => {
+    setShowMidIndiaView(false);
     setFocusedCountryName(null);
     setFocusedStateCode(code);
     if (code) setLogisticsStateCode(code);
   };
 
   const handleTouchCountry = (countryName: string | null) => {
+    setShowMidIndiaView(false);
     setFocusedStateCode(null);
     setFocusedCountryName(countryName);
   };
@@ -649,7 +673,21 @@ export const OverviewPage: React.FC = () => {
                         </button>
                       </>
                     ) : (
-                      <span className="text-[11px] text-slate-400">Touch state or country to zoom & block</span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] text-slate-400">Touch state or country to zoom & block</span>
+                        {tradeShortages.affectedStateCodes.length > 0 && (
+                          <button
+                            onClick={() => setShowMidIndiaView((prev) => !prev)}
+                            className={`px-2.5 py-1 rounded border text-[11px] font-bold transition ${
+                              showMidIndiaView
+                                ? 'bg-emerald-600 border-emerald-400 text-white'
+                                : 'bg-emerald-950/80 hover:bg-emerald-900 border-emerald-500/60 text-emerald-300'
+                            }`}
+                          >
+                            {showMidIndiaView ? 'Reset NE View' : 'Mid-India Green Routes'}
+                          </button>
+                        )}
+                      </div>
                     )}
                     {blockedCountryNames.length > 0 && (
                       <button
@@ -774,7 +812,7 @@ export const OverviewPage: React.FC = () => {
                     className="w-full h-full"
                   >
                   <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}" />
-                  <OverviewMapZoomController focusedTarget={focusedTarget} />
+                  <OverviewMapZoomController focusedTarget={focusedTarget} showMidIndiaView={showMidIndiaView} />
 
                   {/* 5 Neighbouring Country Outlines (Bangladesh, Bhutan, Nepal, Myanmar, China) */}
                   {(crossBorderData?.countries || []).map((c: any) => {
@@ -993,7 +1031,83 @@ export const OverviewPage: React.FC = () => {
                     });
                   })()}
 
-                  {/* DEFAULT MODE (Neither state nor country touched): All 8 NE States Real Curved Highway Network in Glowy Blue */}
+                  {/* DEFAULT MODE (Neither state nor country touched): Mid-India + All 8 NE States Real Curved Highway Network in Glowy Blue + Green Recovery Routes */}
+                  {!focusedTarget &&
+                    MID_INDIA_ROADS.map((rd) => {
+                      const wGlow = rd.tier === 'nh' ? 5.6 : 3.6;
+                      const wCore = rd.tier === 'nh' ? 1.8 : 1.1;
+                      return (
+                        <React.Fragment key={`ov-mid-${rd.id}`}>
+                          <Polyline
+                            positions={rd.coords}
+                            pathOptions={{ color: '#1D4ED8', weight: wGlow + 2.0, opacity: 0.18, interactive: false }}
+                          />
+                          <Polyline
+                            positions={rd.coords}
+                            pathOptions={{ color: '#0EA5E9', weight: wGlow, opacity: 0.38, interactive: false }}
+                          />
+                          <Polyline
+                            positions={rd.coords}
+                            pathOptions={{ color: '#7DD3FC', weight: wCore, opacity: 0.88 }}
+                          >
+                            <Tooltip sticky>{rd.name} (Mid-India National Supply Corridor)</Tooltip>
+                          </Polyline>
+                        </React.Fragment>
+                      );
+                    })}
+
+                  {!focusedTarget &&
+                    tradeShortages.affectedStateCodes.map((stCode) => {
+                      const rec = MID_INDIA_RECOVERY_ROUTES[stCode];
+                      if (!rec) return null;
+                      const stShort = tradeShortages.stateShortages[stCode];
+                      const missingText =
+                        stShort?.missingItems?.map((m) => `${m.icon} ${m.name}`).join(', ') || 'Replenishment Cargo';
+                      return (
+                        <React.Fragment key={`ov-green-rec-${stCode}`}>
+                          <Polyline
+                            positions={rec.coords}
+                            pathOptions={{ color: '#15803D', weight: 9.0, opacity: 0.30, interactive: false }}
+                          />
+                          <Polyline
+                            positions={rec.coords}
+                            pathOptions={{ color: '#22C55E', weight: 4.8, opacity: 0.72, interactive: false }}
+                          />
+                          <Polyline
+                            positions={rec.coords}
+                            pathOptions={{ color: '#86EFAC', weight: 2.1, dashArray: '8 5', opacity: 0.98 }}
+                          >
+                            <Tooltip sticky>
+                              <div>
+                                <b style={{ color: '#4ADE80' }}>Mid-India → {rec.hubName} (Green Supply Route)</b>
+                                <br />
+                                <span>
+                                  Via {rec.corridorName} ({rec.distanceKm} km) · Replenishing: {missingText}
+                                </span>
+                              </div>
+                            </Tooltip>
+                          </Polyline>
+                        </React.Fragment>
+                      );
+                    })}
+
+                  {!focusedTarget && (
+                    <Marker
+                      position={MID_INDIA_HUB_COORDS}
+                      icon={L.divIcon({
+                        className: 'ov-mid-india-hub',
+                        html: `<div style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;">
+                                 <span style="width:10px;height:10px;border-radius:9999px;background:#22C55E;border:2px solid #FFFFFF;box-shadow:0 0 12px #22C55E;"></span>
+                                 <span style="background:rgba(6,78,59,0.92);border:1px solid #4ADE80;color:#ECFDF5;font-size:9px;font-weight:800;padding:2px 6px;border-radius:4px;">Mid-India Hub</span>
+                               </div>`,
+                        iconSize: [110, 20],
+                        iconAnchor: [5, 10],
+                      })}
+                    >
+                      <Tooltip sticky>Mid-India Strategic Reserve (Varanasi–Kanpur–Patna Corridor)</Tooltip>
+                    </Marker>
+                  )}
+
                   {!focusedTarget &&
                     DIGITAL_TWIN_ROADS.filter((rd) =>
                       ['AS', 'AR', 'SK', 'ML', 'NL', 'MN', 'MZ', 'TR'].includes(rd.region)
@@ -1063,64 +1177,96 @@ export const OverviewPage: React.FC = () => {
                         </Polyline>
                       ))}
 
-                      {/* 2. Real Curved OpenStreetMap State Roadways in Glowy Blue (turns ORANGE near disaster -> Use Alternate Way) */}
+                      {/* 2. Real Curved State Roadways in Glowy Blue + ONLY localized Red section at Disaster/Riot + Green Safe Bypass */}
                       {(() => {
-                        const activePolys = (focusedStateObj.active_scenarios || [])
-                          .filter((sc: any) => sc.polygon_geojson?.coordinates?.[0])
-                          .map((sc: any) => turf.polygon(sc.polygon_geojson.coordinates));
-                        return DIGITAL_TWIN_ROADS.filter((rd) => rd.region === focusedStateObj.code).map((rd) => {
-                          const lineGeo = turf.lineString(rd.coords.map((c) => [c[1], c[0]]));
-                          const hitsDisaster = activePolys.some((poly: any) => {
-                            try {
-                              if (turf.booleanIntersects(lineGeo, poly)) return true;
-                              const bPoly = turf.buffer(poly, 8, { units: 'kilometers' });
-                              return bPoly && bPoly.type === 'Feature' ? turf.booleanIntersects(lineGeo, bPoly) : false;
-                            } catch {
-                              return false;
-                            }
-                          });
-                          const wOuter = rd.tier === 'nh' ? 9.5 : rd.tier === 'sh' ? 7 : 5.2;
-                          const wMid = rd.tier === 'nh' ? 5.2 : rd.tier === 'sh' ? 3.8 : 2.8;
-                          const wCore = rd.tier === 'nh' ? 2.2 : rd.tier === 'sh' ? 1.6 : 1.25;
-                          return (
-                            <React.Fragment key={`zoom-${rd.id}`}>
-                              <Polyline
-                                positions={rd.coords}
-                                pathOptions={{
-                                  color: hitsDisaster ? '#EA580C' : '#1D4ED8',
-                                  weight: hitsDisaster ? wOuter + 1.5 : wOuter,
-                                  opacity: hitsDisaster ? 0.34 : 0.22,
-                                }}
-                              />
-                              <Polyline
-                                positions={rd.coords}
-                                pathOptions={{
-                                  color: hitsDisaster ? '#F97316' : '#0EA5E9',
-                                  weight: hitsDisaster ? wMid + 0.8 : wMid,
-                                  opacity: hitsDisaster ? 0.65 : 0.48,
-                                }}
-                              />
-                              <Polyline
-                                positions={rd.coords}
-                                pathOptions={{
-                                  color: hitsDisaster ? '#FED7AA' : '#7DD3FC',
-                                  weight: wCore,
-                                  dashArray: hitsDisaster ? '8 5' : undefined,
-                                  opacity: 0.98,
-                                }}
-                              >
-                                <Tooltip sticky>
-                                  {rd.name} ·{' '}
-                                  <b style={{ color: hitsDisaster ? '#FB923C' : '#38BDF8' }}>
-                                    {hitsDisaster
-                                      ? 'Unavailable (Disaster Zone) — Use Alternate Blue Way'
-                                      : 'Open Glowy Blue Highway'}
-                                  </b>
-                                </Tooltip>
-                              </Polyline>
-                            </React.Fragment>
-                          );
-                        });
+                        const stateRoads = DIGITAL_TWIN_ROADS.filter((rd) => rd.region === focusedStateObj.code);
+                        const stateHubs = DIGITAL_TWIN_HUBS.filter((h) => h.region === focusedStateObj.code);
+                        const activeScs = focusedStateObj.active_scenarios || [];
+                        const tightHazPolys = buildTightHazardPolygons(activeScs);
+                        const safeBypassPaths = computeSafeAvoidanceRoutes(stateRoads, stateHubs, activeScs);
+                        return (
+                          <>
+                            {stateRoads.map((rd) => {
+                              const { safeSegments, hazardSegments } = splitRoadByHazards(rd.coords, tightHazPolys);
+                              const wOuter = rd.tier === 'nh' ? 9.5 : rd.tier === 'sh' ? 7 : 5.2;
+                              const wMid = rd.tier === 'nh' ? 5.2 : rd.tier === 'sh' ? 3.8 : 2.8;
+                              const wCore = rd.tier === 'nh' ? 2.2 : rd.tier === 'sh' ? 1.6 : 1.25;
+                              return (
+                                <React.Fragment key={`zoom-${rd.id}`}>
+                                  {safeSegments.map((segCoords, sIdx) => (
+                                    <React.Fragment key={`zoom-${rd.id}-s-${sIdx}`}>
+                                      <Polyline
+                                        positions={segCoords}
+                                        pathOptions={{ color: '#1D4ED8', weight: wOuter, opacity: 0.22 }}
+                                      />
+                                      <Polyline
+                                        positions={segCoords}
+                                        pathOptions={{ color: '#0EA5E9', weight: wMid, opacity: 0.48 }}
+                                      />
+                                      <Polyline
+                                        positions={segCoords}
+                                        pathOptions={{ color: '#7DD3FC', weight: wCore, opacity: 0.98 }}
+                                      >
+                                        <Tooltip sticky>
+                                          {rd.name} · <b style={{ color: '#38BDF8' }}>Open Glowy Blue Highway</b>
+                                        </Tooltip>
+                                      </Polyline>
+                                    </React.Fragment>
+                                  ))}
+                                  {hazardSegments.map((hazCoords, hIdx) => (
+                                    <React.Fragment key={`zoom-${rd.id}-h-${hIdx}`}>
+                                      <Polyline
+                                        positions={hazCoords}
+                                        pathOptions={{ color: '#991B1B', weight: wOuter + 2, opacity: 0.42 }}
+                                      />
+                                      <Polyline
+                                        positions={hazCoords}
+                                        pathOptions={{ color: '#EF4444', weight: wMid + 1.1, opacity: 0.78 }}
+                                      />
+                                      <Polyline
+                                        positions={hazCoords}
+                                        pathOptions={{ color: '#FCA5A5', weight: wCore, dashArray: '7 5', opacity: 0.98 }}
+                                      >
+                                        <Tooltip sticky>
+                                          {rd.name} ·{' '}
+                                          <b style={{ color: '#FCA5A5' }}>
+                                            Disrupted Section (Disaster / Riot Zone) — Use Green Safe Bypass
+                                          </b>
+                                        </Tooltip>
+                                      </Polyline>
+                                    </React.Fragment>
+                                  ))}
+                                </React.Fragment>
+                              );
+                            })}
+                            {safeBypassPaths.map((sr) => (
+                              <React.Fragment key={`ov-safe-${sr.id}`}>
+                                <Polyline
+                                  positions={sr.coords}
+                                  pathOptions={{ color: '#15803D', weight: 9.5, opacity: 0.30, interactive: false }}
+                                />
+                                <Polyline
+                                  positions={sr.coords}
+                                  pathOptions={{ color: '#22C55E', weight: 5.2, opacity: 0.68, interactive: false }}
+                                />
+                                <Polyline
+                                  positions={sr.coords}
+                                  pathOptions={{ color: '#86EFAC', weight: 2.3, dashArray: '8 5', opacity: 0.98 }}
+                                >
+                                  <Tooltip sticky>
+                                    <div>
+                                      <b style={{ color: '#4ADE80' }}>Green Safe &amp; Traffic-Free Bypass Route</b>
+                                      <br />
+                                      <span>
+                                        {sr.originName} → {sr.destName} ({sr.distanceKm} km) · {sr.reason}
+                                      </span>
+                                    </div>
+                                  </Tooltip>
+                                </Polyline>
+                              </React.Fragment>
+                            ))}
+                          </>
+                        );
                       })()}
 
                       {/* 3. Glowy Digital Twin Railway Network inside touched state */}

@@ -247,21 +247,46 @@ def run_disaster_simulation(
         sl.delivery_status = "Rerouting Required"
 
     # Emergency disaster reprioritisation across state demands:
-    # CRITICAL supplies (medicines, rescue gear, trauma kits) surge sharply,
-    # REGULAR supplies rise moderately in affected sectors,
-    # non-emergency BULK freight (cement/coal/heavy cargo) is scaled down / deferred on damaged roads.
+    # CRITICAL / REGULAR / BULK dynamically adapt to the exact event type:
+    # - Riot / Civil Unrest: surges REGULAR essentials (milk, daily rations, retail staples depleted by curfew/market halt) + moderate CRITICAL; defers commercial BULK.
+    # - Road or Bridge Failure: keeps engineering BULK strong (bridge girders/aggregates) alongside CRITICAL & REGULAR.
+    # - Flood / Earthquake / Cyclone / Landslide / Weather: sharp CRITICAL medical/rescue surge + moderate REGULAR rise + BULK deferral.
     int_f = max(0.3, min(1.0, float(intensity) / 5.0))
+    dtype_lower = (disaster_type or "").lower()
+    is_riot = "riot" in dtype_lower or "unrest" in dtype_lower
+    is_infra = "bridge" in dtype_lower or "road" in dtype_lower
     for dm in db.query(Demand).filter(Demand.state_id == state_id).all():
         overlap = slice_overlap_map.get(dm.slice_id, 0.0)
-        if dm.channel == "CRITICAL":
-            surge = 1.0 + 1.55 * int_f + (overlap / 100.0) * 2.40 * int_f
-            dm.required_qty = round(dm.base_required_qty * surge, 1)
-        elif dm.channel == "REGULAR":
-            surge = 1.0 + 0.18 * int_f + (overlap / 100.0) * 0.48 * int_f
-            dm.required_qty = round(dm.base_required_qty * surge, 1)
-        else:  # BULK
-            bulk_factor = max(0.18, 0.50 - 0.22 * int_f - (overlap / 100.0) * 0.18)
-            dm.required_qty = round(dm.base_required_qty * bulk_factor, 1)
+        if is_riot:
+            if dm.channel == "REGULAR":
+                surge = 1.0 + 1.30 * int_f + (overlap / 100.0) * 1.50 * int_f
+                dm.required_qty = round(dm.base_required_qty * surge, 1)
+            elif dm.channel == "CRITICAL":
+                surge = 1.0 + 0.72 * int_f + (overlap / 100.0) * 0.95 * int_f
+                dm.required_qty = round(dm.base_required_qty * surge, 1)
+            else:  # BULK
+                bulk_factor = max(0.18, 0.42 - 0.16 * int_f - (overlap / 100.0) * 0.12)
+                dm.required_qty = round(dm.base_required_qty * bulk_factor, 1)
+        elif is_infra:
+            if dm.channel == "CRITICAL":
+                surge = 1.0 + 0.95 * int_f + (overlap / 100.0) * 1.25 * int_f
+                dm.required_qty = round(dm.base_required_qty * surge, 1)
+            elif dm.channel == "REGULAR":
+                surge = 1.0 + 0.48 * int_f + (overlap / 100.0) * 0.65 * int_f
+                dm.required_qty = round(dm.base_required_qty * surge, 1)
+            else:  # BULK engineering materials needed for bridge/road restoration
+                surge = 1.0 + 0.25 * int_f + (overlap / 100.0) * 0.45 * int_f
+                dm.required_qty = round(dm.base_required_qty * surge, 1)
+        else:
+            if dm.channel == "CRITICAL":
+                surge = 1.0 + 1.55 * int_f + (overlap / 100.0) * 2.40 * int_f
+                dm.required_qty = round(dm.base_required_qty * surge, 1)
+            elif dm.channel == "REGULAR":
+                surge = 1.0 + 0.18 * int_f + (overlap / 100.0) * 0.48 * int_f
+                dm.required_qty = round(dm.base_required_qty * surge, 1)
+            else:  # BULK
+                bulk_factor = max(0.18, 0.50 - 0.22 * int_f - (overlap / 100.0) * 0.18)
+                dm.required_qty = round(dm.base_required_qty * bulk_factor, 1)
 
     for sl in slices:
         if sl.slice_id in affected_slice_ids:
