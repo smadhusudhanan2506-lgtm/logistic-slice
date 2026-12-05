@@ -319,7 +319,7 @@ def set_segment_status(segment_id: str, req: SegmentStatusReq, db: Session = Dep
 def simulate_disaster(state_code: str, req: SimulateReq, db: Session = Depends(get_db)):
     st = _get_state(db, state_code)
     try:
-        return run_disaster_simulation(
+        res = run_disaster_simulation(
             db,
             st.id,
             disaster_type=req.disaster_type,
@@ -333,6 +333,10 @@ def simulate_disaster(state_code: str, req: SimulateReq, db: Session = Depends(g
             polygon_geojson=req.polygon_geojson,
             save_only=req.save_only,
         )
+        if not req.save_only:
+            res["workspace"] = get_state_workspace(db, st.code)
+            res["overview"] = get_regional_overview(db)
+        return res
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -340,19 +344,26 @@ def simulate_disaster(state_code: str, req: SimulateReq, db: Session = Depends(g
 @router.post("/states/{state_code}/simulate/pause")
 def pause_simulation(state_code: str, db: Session = Depends(get_db)):
     st = _get_state(db, state_code)
-    return set_simulation_pause_state(db, st.id, paused=True)
+    res = set_simulation_pause_state(db, st.id, paused=True)
+    res["workspace"] = get_state_workspace(db, st.code)
+    return res
 
 
 @router.post("/states/{state_code}/simulate/resume")
 def resume_simulation(state_code: str, db: Session = Depends(get_db)):
     st = _get_state(db, state_code)
-    return set_simulation_pause_state(db, st.id, paused=False)
+    res = set_simulation_pause_state(db, st.id, paused=False)
+    res["workspace"] = get_state_workspace(db, st.code)
+    return res
 
 
 @router.post("/states/{state_code}/simulate/reset")
 def reset_simulation(state_code: str, db: Session = Depends(get_db)):
     st = _get_state(db, state_code)
-    return reset_state_simulation(db, st.id)
+    res = reset_state_simulation(db, st.id)
+    res["workspace"] = get_state_workspace(db, st.code)
+    res["overview"] = get_regional_overview(db)
+    return res
 
 
 @router.get("/states/{state_code}/scenarios/compare")

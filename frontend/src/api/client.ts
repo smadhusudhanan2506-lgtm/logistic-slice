@@ -1,5 +1,31 @@
 const API_BASE = '/api';
 
+// Serverless cold-start state continuity (preserves active simulations/blockades if Vercel spins up a fresh /tmp Lambda)
+const SIM_STORE_KEY = 'logislice_active_sims_v1';
+const BLK_STORE_KEY = 'logislice_active_blockades_v1';
+
+const readMap = (key: string): Record<string, any> => {
+  try {
+    const raw = sessionStorage.getItem(key);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+};
+const writeMap = (key: string, val: Record<string, any>) => {
+  try {
+    sessionStorage.setItem(key, JSON.stringify(val));
+  } catch {
+    // ignore storage errors
+  }
+};
+
+const _inlineCache: {
+  workspaceByState: Record<string, any>;
+  overview?: any;
+  crossBorder?: any;
+} = { workspaceByState: {} };
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     headers: {
@@ -22,10 +48,78 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  getOverview: () => request<any>('/overview'),
+  getOverview: async () => {
+    if (_inlineCache.overview) {
+      const cached = _inlineCache.overview;
+      delete _inlineCache.overview;
+      return cached;
+    }
+    let ov = await request<any>('/overview');
+    const sims = readMap(SIM_STORE_KEY);
+    const blks = readMap(BLK_STORE_KEY);
+    let rehydrated = false;
+
+    for (const [stCode, payload] of Object.entries(sims)) {
+      const card = (ov?.state_cards || []).find((c: any) => c.code === stCode);
+      if (card && card.active_disaster_count === 0) {
+        await request<any>(`/states/${stCode}/simulate`, {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        rehydrated = true;
+      }
+    }
+    if (Object.keys(blks).length > 0) {
+      const cb = await request<any>('/cross-border/overview');
+      for (const [cName, payload] of Object.entries(blks)) {
+        const cObj = (cb?.countries || []).find((c: any) => c.name === cName);
+        if (cObj && !cObj.is_blocked) {
+          await request<any>('/cross-border/simulate', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          });
+          rehydrated = true;
+        }
+      }
+    }
+    if (rehydrated) {
+      ov = await request<any>('/overview');
+    }
+    return ov;
+  },
   getStates: () => request<any[]>('/states'),
   getDisasterCatalog: () => request<any[]>('/disasters/catalog'),
-  getWorkspace: (stateCode: string) => request<any>(`/states/${stateCode}/workspace`),
+  getWorkspace: async (stateCode: string) => {
+    const upper = stateCode.toUpperCase();
+    if (_inlineCache.workspaceByState[upper]) {
+      const cached = _inlineCache.workspaceByState[upper];
+      delete _inlineCache.workspaceByState[upper];
+      return cached;
+    }
+    let ws = await request<any>(`/states/${stateCode}/workspace`);
+    const sims = readMap(SIM_STORE_KEY);
+    const activePayload = sims[upper];
+    if (
+      activePayload &&
+      (!ws?.active_scenarios?.length ||
+        !ws.active_scenarios.some(
+          (s: any) =>
+            s.name === activePayload.scenario_name ||
+            s.disaster_type === activePayload.disaster_type
+        ))
+    ) {
+      const simRes = await request<any>(`/states/${stateCode}/simulate`, {
+        method: 'POST',
+        body: JSON.stringify(activePayload),
+      });
+      if (simRes?.workspace) {
+        ws = simRes.workspace;
+      } else {
+        ws = await request<any>(`/states/${stateCode}/workspace`);
+      }
+    }
+    return ws;
+  },
   searchState: (stateCode: string, q: string) =>
     request<{ results: any[] }>(`/states/${stateCode}/search?q=${encodeURIComponent(q)}`),
 
@@ -53,17 +147,41 @@ export const api = {
       body: JSON.stringify({ status, reason }),
     }),
 
-  simulateDisaster: (stateCode: string, payload: any) =>
-    request<any>(`/states/${stateCode}/simulate`, {
+  simulateDisaster: async (stateCode: string, payload: any) => {
+    const res = await request<any>(`/states/${stateCode}/simulate`, {
       method: 'POST',
       body: JSON.stringify(payload),
-    }),
-  pauseSimulation: (stateCode: string) =>
-    request<any>(`/states/${stateCode}/simulate/pause`, { method: 'POST' }),
-  resumeSimulation: (stateCode: string) =>
-    request<any>(`/states/${stateCode}/simulate/resume`, { method: 'POST' }),
-  resetSimulation: (stateCode: string) =>
-    request<any>(`/states/${stateCode}/simulate/reset`, { method: 'POST' }),
+    });
+    if (!payload?.save_only) {
+      const upper = stateCode.toUpperCase();
+      const sims = readMap(SIM_STORE_KEY);
+      sims[upper] = payload;
+      writeMap(SIM_STORE_KEY, sims);
+      if (res?.workspace) _inlineCache.workspaceByState[upper] = res.workspace;
+      if (res?.overview) _inlineCache.overview = res.overview;
+    }
+    return res;
+  },
+  pauseSimulation: async (stateCode: string) => {
+    const res = await request<any>(`/states/${stateCode}/simulate/pause`, { method: 'POST' });
+    if (res?.workspace) _inlineCache.workspaceByState[stateCode.toUpperCase()] = res.workspace;
+    return res;
+  },
+  resumeSimulation: async (stateCode: string) => {
+    const res = await request<any>(`/states/${stateCode}/simulate/resume`, { method: 'POST' });
+    if (res?.workspace) _inlineCache.workspaceByState[stateCode.toUpperCase()] = res.workspace;
+    return res;
+  },
+  resetSimulation: async (stateCode: string) => {
+    const upper = stateCode.toUpperCase();
+    const sims = readMap(SIM_STORE_KEY);
+    delete sims[upper];
+    writeMap(SIM_STORE_KEY, sims);
+    const res = await request<any>(`/states/${stateCode}/simulate/reset`, { method: 'POST' });
+    if (res?.workspace) _inlineCache.workspaceByState[upper] = res.workspace;
+    if (res?.overview) _inlineCache.overview = res.overview;
+    return res;
+  },
   compareScenarios: (stateCode: string) =>
     request<{ runs: any[] }>(`/states/${stateCode}/scenarios/compare`),
 
@@ -118,8 +236,39 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  getAnalytics: (stateCode?: string) =>
-    request<any>(stateCode ? `/analytics?state_code=${stateCode}` : '/analytics'),
+  getAnalytics: async (stateCode?: string) => {
+    const sims = readMap(SIM_STORE_KEY);
+    const blks = readMap(BLK_STORE_KEY);
+    let data = await request<any>(stateCode ? `/analytics?state_code=${stateCode}` : '/analytics');
+    let needsRefresh = false;
+    for (const [stCode, payload] of Object.entries(sims)) {
+      const card = (data?.states_detailed || []).find((c: any) => c.state_code === stCode);
+      if (card && card.operational_status === 'Normal') {
+        await request<any>(`/states/${stCode}/simulate`, {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        needsRefresh = true;
+      }
+    }
+    if (Object.keys(blks).length > 0) {
+      const cb = await request<any>('/cross-border/overview');
+      for (const [cName, payload] of Object.entries(blks)) {
+        const cObj = (cb?.countries || []).find((c: any) => c.name === cName);
+        if (cObj && !cObj.is_blocked) {
+          await request<any>('/cross-border/simulate', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          });
+          needsRefresh = true;
+        }
+      }
+    }
+    if (needsRefresh) {
+      data = await request<any>(stateCode ? `/analytics?state_code=${stateCode}` : '/analytics');
+    }
+    return data;
+  },
   getDataSources: () => request<{ sources: any[] }>('/data-sources'),
 
   uploadDataset: async (stateCode: string, datasetKind: string, file: File) => {
@@ -138,9 +287,32 @@ export const api = {
   },
 
   crossBorder: {
-    getOverview: () => request<any>('/cross-border/overview'),
+    getOverview: async () => {
+      if (_inlineCache.crossBorder) {
+        const cached = _inlineCache.crossBorder;
+        delete _inlineCache.crossBorder;
+        return cached;
+      }
+      let cb = await request<any>('/cross-border/overview');
+      const blks = readMap(BLK_STORE_KEY);
+      let rehydrated = false;
+      for (const [cName, payload] of Object.entries(blks)) {
+        const cObj = (cb?.countries || []).find((c: any) => c.name === cName);
+        if (cObj && !cObj.is_blocked) {
+          await request<any>('/cross-border/simulate', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          });
+          rehydrated = true;
+        }
+      }
+      if (rehydrated) {
+        cb = await request<any>('/cross-border/overview');
+      }
+      return cb;
+    },
     getHazards: () => request<any>('/cross-border/hazards'),
-    simulateBlockade: (payload: {
+    simulateBlockade: async (payload: {
       country_name: string;
       scope: string;
       target_filter: string;
@@ -148,16 +320,34 @@ export const api = {
       partial_reduction_pct: number;
       duration_days: number;
       replenishment_delay_days: number;
-    }) =>
-      request<any>('/cross-border/simulate', {
+    }) => {
+      const res = await request<any>('/cross-border/simulate', {
         method: 'POST',
         body: JSON.stringify(payload),
-      }),
-    resetBlockade: (country_name?: string) =>
-      request<any>('/cross-border/reset', {
+      });
+      const blks = readMap(BLK_STORE_KEY);
+      blks[payload.country_name] = payload;
+      writeMap(BLK_STORE_KEY, blks);
+      if (res?.cross_border) _inlineCache.crossBorder = res.cross_border;
+      if (res?.overview) _inlineCache.overview = res.overview;
+      return res;
+    },
+    resetBlockade: async (country_name?: string) => {
+      const blks = readMap(BLK_STORE_KEY);
+      if (country_name) {
+        delete blks[country_name];
+        writeMap(BLK_STORE_KEY, blks);
+      } else {
+        writeMap(BLK_STORE_KEY, {});
+      }
+      const res = await request<any>('/cross-border/reset', {
         method: 'POST',
         body: JSON.stringify(country_name ? { country_name } : {}),
-      }),
+      });
+      if (res?.cross_border) _inlineCache.crossBorder = res.cross_border;
+      if (res?.overview) _inlineCache.overview = res.overview;
+      return res;
+    },
     getCombinedComparison: (stateCode: string) =>
       request<any>(`/cross-border/combined-comparison/${stateCode}`),
     createDependency: (payload: any) =>

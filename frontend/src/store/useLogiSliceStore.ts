@@ -201,11 +201,10 @@ export const useLogiSliceStore = create<LogiSliceStore>((set, get) => ({
   refreshWorkspace: async () => {
     const code = get().selectedStateCode;
     try {
-      const [workspace, overview, crossBorderData] = await Promise.all([
-        api.getWorkspace(code),
-        api.getOverview(),
-        api.crossBorder.getOverview(),
-      ]);
+      // Sequential requests preserve warm serverless container affinity
+      const workspace = await api.getWorkspace(code);
+      const overview = await api.getOverview();
+      const crossBorderData = await api.crossBorder.getOverview();
       set({ workspace, overview, crossBorderData });
     } catch (e: any) {
       set({ error: e.message || 'Refresh failed' });

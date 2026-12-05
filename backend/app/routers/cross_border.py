@@ -18,6 +18,7 @@ from app.services.cross_border_service import (
     import_dependencies_csv,
     export_dependency_template_csv,
 )
+from app.services.state_service import get_regional_overview
 
 router = APIRouter(prefix="/api/cross-border")
 
@@ -84,7 +85,7 @@ def cross_border_hazards(db: Session = Depends(get_db)):
 @router.post("/simulate")
 def simulate_blockade(req: BlockadeSimulateReq, db: Session = Depends(get_db)):
     try:
-        return simulate_country_blockade(
+        res = simulate_country_blockade(
             db,
             country_name=req.country_name,
             scope=req.scope,
@@ -94,13 +95,19 @@ def simulate_blockade(req: BlockadeSimulateReq, db: Session = Depends(get_db)):
             duration_days=req.duration_days,
             replenishment_delay_days=req.replenishment_delay_days,
         )
+        res["cross_border"] = get_cross_border_overview(db)
+        res["overview"] = get_regional_overview(db)
+        return res
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.post("/reset")
 def reset_blockade(req: BlockadeResetReq | None = None, db: Session = Depends(get_db)):
-    return reset_cross_border_simulations(db, country_name=req.country_name if req else None)
+    res = reset_cross_border_simulations(db, country_name=req.country_name if req else None)
+    res["cross_border"] = get_cross_border_overview(db)
+    res["overview"] = get_regional_overview(db)
+    return res
 
 
 @router.get("/combined-comparison/{state_code}")
