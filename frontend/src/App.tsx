@@ -15,6 +15,7 @@ import { AIDecisionPage } from './pages/AIDecisionPage';
 import { ShipmentsPage } from './pages/ShipmentsPage';
 import { ReportsAnalyticsPage } from './pages/ReportsAnalyticsPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { TestCasesPage } from './pages/TestCasesPage';
 import { RegionalSupplyPage } from './pages/RegionalSupplyPage';
 import { CapacitySlicingPage } from './pages/CapacitySlicingPage';
 import { CrossBorderIntelPage } from './pages/crossborder/CrossBorderIntelPage';
@@ -86,6 +87,8 @@ export function App() {
         return <ShipmentsPage />;
       case 'reports':
         return <ReportsAnalyticsPage />;
+      case 'test_cases':
+        return <TestCasesPage />;
       case 'settings':
         return <SettingsPage />;
       case 'cross_border_intel':

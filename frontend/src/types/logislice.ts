@@ -18,7 +18,8 @@ export type NavPage =
   | 'upcoming_shortages'
   | 'preemptive_positioning'
   | 'regional_supply'
-  | 'capacity_slicing';
+  | 'capacity_slicing'
+  | 'test_cases';
 
 export type SupplyMapMode = 'default' | 'critical' | 'regular' | 'bulk' | 'combined';
 

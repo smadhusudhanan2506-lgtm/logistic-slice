@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Database,
   Flame,
+  FlaskConical,
   Globe,
   Globe2,
   Grid,
@@ -37,6 +38,7 @@ const NAV_ITEMS: { id: NavPage; label: string; icon: React.ComponentType<any> }[
   { id: 'ai_centre', label: 'AI Decision Centre', icon: BrainCircuit },
   { id: 'shipments', label: 'Shipment Tracking', icon: Truck },
   { id: 'reports', label: 'Reports & Analytics', icon: BarChart3 },
+  { id: 'test_cases', label: 'Test Cases (Demo)', icon: FlaskConical },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
 

@@ -280,72 +280,128 @@ export const ReportsAnalyticsPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Channel Share Visual Bar (CRITICAL / REGULAR / BULK) */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] text-slate-400">
-                  <span className="font-semibold text-slate-300">CRITICAL · REGULAR · BULK Channel Share</span>
-                  <span>
-                    Crit {chCrit.share_pct ?? 0}% · Reg {chReg.share_pct ?? 0}% · Bulk {chBulk.share_pct ?? 0}%
-                  </span>
-                </div>
-                <div className="w-full h-2.5 rounded-full overflow-hidden flex bg-[#0E1629] border border-[#263248]">
-                  <div
-                    style={{ width: `${chCrit.share_pct ?? 0}%`, backgroundColor: '#EF4444' }}
-                    title={`CRITICAL: ${chCrit.share_pct ?? 0}%`}
-                  />
-                  <div
-                    style={{ width: `${chReg.share_pct ?? 0}%`, backgroundColor: '#0EA5E9' }}
-                    title={`REGULAR: ${chReg.share_pct ?? 0}%`}
-                  />
-                  <div
-                    style={{ width: `${chBulk.share_pct ?? 0}%`, backgroundColor: '#10B981' }}
-                    title={`BULK: ${chBulk.share_pct ?? 0}%`}
-                  />
-                </div>
-              </div>
-
-              {/* 3 Channel Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                {(['CRITICAL', 'REGULAR', 'BULK'] as const).map((chKey) => {
-                  const ch = st.channels?.[chKey] || {};
-                  const sty = CHANNEL_STYLE[chKey];
-                  const subText =
-                    chKey === 'CRITICAL'
-                      ? 'Meds, First-Aid, Rescue'
-                      : chKey === 'REGULAR'
-                      ? 'Food, Milk, Hygiene'
-                      : 'Water, Fuel, Cement';
+              {/* Circular CRITICAL / REGULAR / BULK Analytics Structure */}
+              <div className="bg-[#0E1629] border border-[#1E293B] rounded-xl p-3 flex flex-col sm:flex-row items-center gap-4">
+                {/* Main Tri-Color Channel Mix Donut Circle */}
+                {(() => {
+                  const critShare = Number(chCrit.share_pct ?? 0);
+                  const regShare = Number(chReg.share_pct ?? 0);
+                  const bulkShare = Number(chBulk.share_pct ?? 0);
+                  const r = 34;
+                  const c = 2 * Math.PI * r;
+                  const dCrit = (critShare / 100) * c;
+                  const dReg = (regShare / 100) * c;
+                  const dBulk = (bulkShare / 100) * c;
                   return (
-                    <div
-                      key={chKey}
-                      className={`rounded-lg p-2.5 border ${sty.bg} ${sty.border} space-y-1 text-xs`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className={`font-bold text-[11px] ${sty.text}`}>{chKey}</span>
-                        <span className="text-white font-bold">{ch.share_pct ?? 0}%</span>
+                    <div className="flex flex-col items-center shrink-0">
+                      <div className="relative w-24 h-24">
+                        <svg viewBox="0 0 88 88" className="w-full h-full -rotate-90">
+                          <circle cx="44" cy="44" r={r} fill="none" stroke="#1E293B" strokeWidth="10" />
+                          {critShare > 0 && (
+                            <circle
+                              cx="44"
+                              cy="44"
+                              r={r}
+                              fill="none"
+                              stroke="#EF4444"
+                              strokeWidth="10"
+                              strokeDasharray={`${dCrit} ${c - dCrit}`}
+                              strokeDashoffset={0}
+                            />
+                          )}
+                          {regShare > 0 && (
+                            <circle
+                              cx="44"
+                              cy="44"
+                              r={r}
+                              fill="none"
+                              stroke="#0EA5E9"
+                              strokeWidth="10"
+                              strokeDasharray={`${dReg} ${c - dReg}`}
+                              strokeDashoffset={-dCrit}
+                            />
+                          )}
+                          {bulkShare > 0 && (
+                            <circle
+                              cx="44"
+                              cy="44"
+                              r={r}
+                              fill="none"
+                              stroke="#10B981"
+                              strokeWidth="10"
+                              strokeDasharray={`${dBulk} ${c - dBulk}`}
+                              strokeDashoffset={-(dCrit + dReg)}
+                            />
+                          )}
+                        </svg>
+                        <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                          <span className="text-xs font-extrabold text-white">{st.overall_fulfilment_pct}%</span>
+                          <span className="text-[9px] text-slate-400 leading-tight">Mix / Fulfil</span>
+                        </div>
                       </div>
-                      <div className="text-[10px] text-slate-400 truncate">{subText}</div>
-                      <div className="flex items-center justify-between text-[11px] pt-1 border-t border-white/10">
-                        <span className="text-slate-300">Req / Alloc</span>
-                        <span className="font-semibold text-white">
-                          {Math.round(ch.required || 0)} / {Math.round(ch.allocated || 0)}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-slate-400">Sent / Deliv</span>
-                        <span className="text-cyan-300 font-semibold">
-                          {Math.round(ch.sent_qty || 0)}u / {Math.round(ch.delivered_qty || 0)}u
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-slate-400">Fulfilled</span>
-                        <span className={(ch.shortage || 0) > 0 ? 'text-amber-300 font-bold' : 'text-emerald-300 font-bold'}>
-                          {ch.fulfilment_pct ?? 100}%{(ch.shortage || 0) > 0 ? ` (-${Math.round(ch.shortage)})` : ''}
-                        </span>
-                      </div>
+                      <span className="text-[10px] font-semibold text-slate-400 mt-1">Channel Circle</span>
                     </div>
                   );
-                })}
+                })()}
+
+                {/* 3 Individual Circular Gauges (CRITICAL, REGULAR, BULK) */}
+                <div className="grid grid-cols-3 gap-2.5 flex-1 w-full">
+                  {(['CRITICAL', 'REGULAR', 'BULK'] as const).map((chKey) => {
+                    const ch = st.channels?.[chKey] || {};
+                    const sty = CHANNEL_STYLE[chKey];
+                    const share = Math.max(0, Math.min(100, Number(ch.share_pct ?? 0)));
+                    const r = 24;
+                    const circ = 2 * Math.PI * r;
+                    const dash = (share / 100) * circ;
+                    const subText =
+                      chKey === 'CRITICAL'
+                        ? 'Meds · Rescue'
+                        : chKey === 'REGULAR'
+                        ? 'Food · Milk'
+                        : 'Water · Fuel';
+                    return (
+                      <div
+                        key={chKey}
+                        className={`rounded-xl p-2 border ${sty.bg} ${sty.border} flex flex-col items-center text-center`}
+                      >
+                        <div className="relative w-16 h-16">
+                          <svg viewBox="0 0 60 60" className="w-full h-full -rotate-90">
+                            <circle cx="30" cy="30" r={r} fill="none" stroke="rgba(148,163,184,0.16)" strokeWidth="6" />
+                            <circle
+                              cx="30"
+                              cy="30"
+                              r={r}
+                              fill="none"
+                              stroke={sty.bar}
+                              strokeWidth="6"
+                              strokeLinecap="round"
+                              strokeDasharray={`${dash} ${circ - dash}`}
+                            />
+                          </svg>
+                          <div className="absolute inset-0 flex flex-col items-center justify-center">
+                            <span className="text-[11px] font-extrabold text-white">{share}%</span>
+                          </div>
+                        </div>
+                        <div className={`text-[10px] font-bold mt-1 ${sty.text}`}>{chKey}</div>
+                        <div className="text-[9px] text-slate-400 truncate max-w-full">{subText}</div>
+                        <div className="text-[10px] text-slate-200 mt-1">
+                          Req <b>{Math.round(ch.required || 0)}</b> / All <b>{Math.round(ch.allocated || 0)}</b>
+                        </div>
+                        <div className="text-[10px] text-cyan-300 font-semibold">
+                          Sent {Math.round(ch.sent_qty || 0)}u · Del {Math.round(ch.delivered_qty || 0)}u
+                        </div>
+                        <div
+                          className={`text-[10px] font-bold ${
+                            (ch.shortage || 0) > 0 ? 'text-amber-300' : 'text-emerald-300'
+                          }`}
+                        >
+                          {ch.fulfilment_pct ?? 100}%
+                          {(ch.shortage || 0) > 0 ? ` (-${Math.round(ch.shortage)})` : ''}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
 
               {/* Goods Sent Summary Pills */}
@@ -389,7 +445,7 @@ export const ReportsAnalyticsPage: React.FC = () => {
                       <th className="py-2 px-2.5">Goods &amp; Channel</th>
                       <th className="py-2 px-2.5">Sent From → Delivered To</th>
                       <th className="py-2 px-2.5">When Sent &amp; ETA</th>
-                      <th className="py-2 px-2.5">AWS Stage &amp; Status</th>
+                      <th className="py-2 px-2.5">Delivery Stage &amp; Status</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -442,7 +498,9 @@ export const ReportsAnalyticsPage: React.FC = () => {
                                 </span>
                                 <span className="text-[10px] text-slate-400">{deliv.simulated_progress_pct}%</span>
                               </div>
-                              <div className="text-[10px] text-amber-300/90 mt-0.5">{deliv.aws_stage}</div>
+                              <div className="text-[10px] text-amber-300/90 mt-0.5">
+                                {deliv.stage_label || deliv.aws_stage}
+                              </div>
                             </td>
                           </tr>
                         );

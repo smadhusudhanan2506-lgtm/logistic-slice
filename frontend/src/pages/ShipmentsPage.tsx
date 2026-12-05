@@ -44,9 +44,9 @@ const GOODS_ICON: Record<string, string> = {
   'Emergency Supplies': '🚑',
 };
 
-type AwsPillarKey = 'WAREHOUSING' | 'FULFILMENT' | 'FREIGHT' | 'DISTRIBUTION' | 'PARCEL' | 'RETURNS';
+type StagePillarKey = 'WAREHOUSING' | 'FULFILMENT' | 'FREIGHT' | 'DISTRIBUTION' | 'PARCEL' | 'RETURNS';
 
-const getCurrentAwsStage = (s: any): { key: AwsPillarKey; index: number; label: string } => {
+const getCurrentPipelineStage = (s: any): { key: StagePillarKey; index: number; label: string } => {
   if (s.status === 'Delivered') {
     return s.reverse_logistics_status && s.reverse_logistics_status !== 'None'
       ? { key: 'RETURNS', index: 5, label: 'Returns Management' }
@@ -97,7 +97,7 @@ export const ShipmentsPage: React.FC = () => {
   }, [workspace?.destinations]);
 
   if (!workspace) {
-    return <div className="p-6 text-sm text-slate-400">Loading AWS-style supply chain tracker...</div>;
+    return <div className="p-6 text-sm text-slate-400">Loading supply chain &amp; delivery tracker...</div>;
   }
 
   const allShipments = workspace.shipments || [];
@@ -174,7 +174,7 @@ export const ShipmentsPage: React.FC = () => {
 
   const trackedOriginName = tracked ? depotLookup[tracked.origin_depot_id]?.name || tracked.origin_depot_id : '';
   const trackedDestName = tracked ? destLookup[tracked.destination_id]?.name || tracked.destination_id : '';
-  const trackedStage = tracked ? getCurrentAwsStage(tracked) : null;
+  const trackedStage = tracked ? getCurrentPipelineStage(tracked) : null;
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
@@ -183,7 +183,7 @@ export const ShipmentsPage: React.FC = () => {
         <div>
           <h1 className="text-sm font-bold text-white flex items-center gap-2">
             <Truck className="w-4 h-4 text-cyan-400" />
-            AWS-Style Supply Chain &amp; Delivery Tracking — {workspace.state.name}
+            End-to-End Supply Chain &amp; Delivery Tracking — {workspace.state.name}
           </h1>
           <p className="text-[11px] text-slate-400">
             End-to-end logistics pipeline: Warehousing → Fulfilment → Freight → Distribution (Green Safe Bypass) → Parcel Delivery → Returns.
@@ -288,9 +288,9 @@ export const ShipmentsPage: React.FC = () => {
             <GisMap compact />
           </div>
 
-          {/* Lower Scrollable AWS Supply Chain Console */}
+          {/* Lower Scrollable Supply Chain Console */}
           <div className="flex-1 overflow-y-auto bg-[#0E1629] border-t border-[#263248] p-3.5 space-y-4">
-            {/* Compact AWS KPI Strip */}
+            {/* Compact KPI Strip */}
             <div className="grid grid-cols-2 md:grid-cols-5 gap-2.5 text-xs">
               <div className="bg-[#111827] border border-[#263248] rounded-lg px-3 py-2">
                 <div className="text-[10px] text-slate-400 uppercase font-semibold">Total Consignments</div>
@@ -318,7 +318,7 @@ export const ShipmentsPage: React.FC = () => {
               </div>
             </div>
 
-            {/* AWS 6-Pillar Logistics Supply Chain Pipeline */}
+            {/* 6-Pillar End-to-End Logistics Supply Chain Pipeline */}
             {tracked && trackedStage && (
               <div className="bg-[#111827] border border-[#263248] rounded-xl p-3.5 space-y-3 shadow-xl">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -356,7 +356,7 @@ export const ShipmentsPage: React.FC = () => {
                   </button>
                 </div>
 
-                {/* 6 AWS-Inspired Clear Supply Chain Stages */}
+                {/* 6 Clear End-to-End Supply Chain Stages */}
                 {(() => {
                   const pct = Number(tracked.simulated_progress_pct || 0);
                   const isDeliv = tracked.status === 'Delivered';
@@ -549,7 +549,7 @@ export const ShipmentsPage: React.FC = () => {
                   Active &amp; Scheduled Consignments ({shipments.length})
                 </span>
                 <span className="text-[11px] text-slate-400">
-                  Click any row to highlight route on map &amp; open its 6-stage AWS pipeline
+                  Click any row to highlight route on map &amp; open its 6-stage logistics pipeline
                 </span>
               </div>
               <div className="overflow-x-auto">
@@ -559,7 +559,7 @@ export const ShipmentsPage: React.FC = () => {
                       <th className="py-2 px-2.5">Consignment &amp; Goods</th>
                       <th className="py-2 px-2.5">From Depot → To Destination</th>
                       <th className="py-2 px-2.5">Sent Time &amp; ETA</th>
-                      <th className="py-2 px-2.5">AWS Stage &amp; Progress</th>
+                      <th className="py-2 px-2.5">Delivery Stage &amp; Progress</th>
                       <th className="py-2 px-2.5">Status / Quick Action</th>
                       <th className="py-2 px-2.5">Notes / Returns</th>
                     </tr>
@@ -568,7 +568,7 @@ export const ShipmentsPage: React.FC = () => {
                     {shipments.map((s) => {
                       const originName = depotLookup[s.origin_depot_id]?.name || s.origin_depot_id;
                       const destName = destLookup[s.destination_id]?.name || s.destination_id;
-                      const awsSt = getCurrentAwsStage(s);
+                      const stageInfo = getCurrentPipelineStage(s);
                       const isSel = highlightedShipmentId === s.shipment_id;
                       return (
                         <tr
@@ -619,7 +619,7 @@ export const ShipmentsPage: React.FC = () => {
                             </div>
                           </td>
                           <td className="py-2.5 px-2.5">
-                            <div className="text-[11px] font-semibold text-sky-300">{awsSt.label}</div>
+                            <div className="text-[11px] font-semibold text-sky-300">{stageInfo.label}</div>
                             <div className="flex items-center gap-2 mt-1">
                               <div className="w-20 h-1.5 bg-[#182235] rounded-full overflow-hidden">
                                 <div

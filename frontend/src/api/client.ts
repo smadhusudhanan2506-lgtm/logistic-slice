@@ -97,10 +97,12 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  updateShipmentStatus: (shipmentId: string, status: string) =>
+  updateShipmentStatus: (shipmentId: string, status: string, advance_progress_pct?: number) =>
     request<any>(`/shipments/${shipmentId}/status`, {
       method: 'POST',
-      body: JSON.stringify({ status }),
+      body: JSON.stringify(
+        advance_progress_pct !== undefined ? { status, advance_progress_pct } : { status }
+      ),
     }),
   advanceShipments: (stateCode: string) =>
     request<any>(`/states/${stateCode}/shipments/advance`, { method: 'POST' }),

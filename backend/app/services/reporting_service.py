@@ -21,7 +21,7 @@ from app.models import (
 from app.services.state_service import _apply_border_shortages_to_channels
 
 
-def _aws_stage_for_shipment(shp: Shipment) -> str:
+def _delivery_stage_for_shipment(shp: Shipment) -> str:
     if shp.status == "Delivered":
         return "Returns & Closed" if shp.reverse_logistics_status not in (None, "", "None") else "Parcel Delivered"
     if shp.status == "Planned":
@@ -197,7 +197,7 @@ def get_analytics_payload(db: Session, state_id: int | None = None) -> Dict[str,
                     "transport_mode": sp.transport_mode,
                     "vehicle_assignment": sp.vehicle_assignment,
                     "status": sp.status,
-                    "aws_stage": _aws_stage_for_shipment(sp),
+                    "stage_label": _delivery_stage_for_shipment(sp),
                     "simulated_progress_pct": round(float(sp.simulated_progress_pct or 0.0), 1),
                     "sent_at": sent_str,
                     "when_label": when_label,
